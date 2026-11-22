@@ -1,0 +1,6 @@
+parameter_set,public_key_bytes,member_row_bytes,credential_bytes,keygen_ms_incl_process_start
+MAYO-TOY,96,140,68,22.4
+MAYO-1,1420,1464,68,22.5
+MAYO-2,4368,4412,68,23.2
+MAYO-3,2986,3030,76,24.6
+MAYO-5,5554,5598,84,42.0

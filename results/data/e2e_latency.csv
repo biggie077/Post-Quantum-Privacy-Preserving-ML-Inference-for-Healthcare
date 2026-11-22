@@ -1,0 +1,10 @@
+profile,ring_size,actor,step,seconds
+MAYO-TOY/ML-KEM-768/ML-DSA-44/composite,4,registry,generate authority keys,0.122
+MAYO-TOY/ML-KEM-768/ML-DSA-44/composite,4,hospital,generate MAYO credential,0.0288
+MAYO-TOY/ML-KEM-768/ML-DSA-44/composite,4,registry,sign epoch,0.0
+MAYO-TOY/ML-KEM-768/ML-DSA-44/composite,4,server,generate server keys,0.0026
+MAYO-TOY/ML-KEM-768/ML-DSA-44/composite,4,server,verify + install epoch,0.0003
+MAYO-TOY/ML-KEM-768/ML-DSA-44/composite,4,hospital,prepare request (encrypt + ZK proof),103.37
+MAYO-TOY/ML-KEM-768/ML-DSA-44/composite,4,server,handle request (validate + verify proof + infer + sign),0.0908
+MAYO-TOY/ML-KEM-768/ML-DSA-44/composite,4,hospital,verify + decrypt response,0.0004
+MAYO-TOY/ML-KEM-768/ML-DSA-44/composite,4,wire,request bytes=345175 response bytes=3725 proof bytes=257258,

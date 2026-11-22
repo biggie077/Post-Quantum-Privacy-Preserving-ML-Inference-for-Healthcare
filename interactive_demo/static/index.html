@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PPML Protocol Explorer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>PPML Protocol Explorer</h1>
+      <p>Anonymous, post-quantum ML inference between hospitals and a server. Everything here runs the real library and real RISC Zero proofs.</p>
+    </div>
+    <div class="header-side">
+      <div id="profile" class="chips"></div>
+      <div class="header-actions">
+        <label class="toggle" title="The server never knows this. The demo knows because it runs every actor.">
+          <input type="checkbox" id="truth"> Reveal true senders (demo only)
+        </label>
+        <button id="reset" class="ghost">Reset</button>
+      </div>
+    </div>
+  </header>
+
+  <nav id="steps" class="steps"></nav>
+  <div id="hint" class="hint"></div>
+
+  <main class="grid">
+    <section class="panel" id="registry-panel">
+      <h2><span class="dot registry"></span>Membership registry</h2>
+      <div id="registry"></div>
+    </section>
+    <section class="panel" id="hospitals-panel">
+      <h2><span class="dot hospital"></span>Hospitals</h2>
+      <form id="add-hospital" class="row">
+        <input id="hospital-name" placeholder="Name, e.g. St. Mary's" maxlength="40">
+        <select id="hospital-kind" title="An outsider has keys but is not in the ring">
+          <option value="enroll">enrol in registry</option>
+          <option value="outsider">outsider (not enrolled)</option>
+        </select>
+        <button type="submit">Add hospital</button>
+      </form>
+      <div id="hospitals"></div>
+    </section>
+    <section class="panel" id="server-panel">
+      <h2><span class="dot server"></span>Inference server</h2>
+      <div id="server"></div>
+    </section>
+  </main>
+
+  <section class="panel log-panel">
+    <div class="log-head">
+      <h2>Wire and event log</h2>
+      <div class="legend">
+        <span><i class="k message"></i>message on the wire</span>
+        <span><i class="k ok"></i>success</span>
+        <span><i class="k error"></i>rejected / failed</span>
+        <span><i class="k attack"></i>attacker</span>
+        <label class="toggle"><input type="checkbox" id="only-wire"> messages only</label>
+      </div>
+    </div>
+    <p class="muted small">Click a message to see its exact JSON as sent. Hover a field name to see what it is for. Long byte strings are shortened; "full JSON" shows everything.</p>
+    <ol id="log"></ol>
+  </section>
+
+  <div id="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>
