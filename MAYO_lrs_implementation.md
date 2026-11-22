@@ -1,43 +1,54 @@
 # How the MAYO-scoped linkable ring signature works
 
-This document describes the project implementation in `native/msz_lrs` and
-the Python adapter in `src/ppml_healthcare/crypto/mayo_zk_lrs.py`. It explains
-the construction and its data flow; it is not a proof that the construction is
-anonymous, unforgeable, or post-quantum secure.
+This document describes the linkable ring signature (LRS) implemented in
+`native/msz_lrs` and its Python boundary in
+`src/ppml_healthcare/crypto/mayo_zk_lrs.py`. It explains the construction,
+the exact encodings and the data flow. It is not a proof that the
+construction is anonymous, unforgeable, or post-quantum secure.
+
+For how the LRS fits into the full request/response protocol see
+[docs/FLOW.md](docs/FLOW.md); for the threat model see
+[docs/SECURITY.md](docs/SECURITY.md).
 
 ## 1. Construction at a glance
 
 The implementation combines three pieces:
 
-1. **MAYO-3** signs an authentication statement with the hospital's MAYO
-   signing key.
-2. A random 32-byte secret is committed into the hospital's public membership
-   row. A hash of that secret and the membership epoch forms the request's
-   link tag.
-3. **RISC Zero** proves that one hidden row in the ring contains the MAYO
-   verification key for a valid signature, and that the same row's commitment
-   opens to the secret used to produce the link tag.
+1. **MAYO** signs an authentication statement with the hospital's MAYO
+   signing key. The parameter set is chosen by the security profile:
+   MAYO-1, MAYO-2, MAYO-3, MAYO-5, or the deliberately insecure MAYO-TOY
+   used for fast demonstrations.
+2. A random 32-byte **link secret** is committed into the hospital's public
+   membership row. A hash of that secret and the membership epoch forms the
+   request's **link tag**.
+3. **RISC Zero** proves, inside its zkVM, that one hidden row of the ring
+   contains the MAYO key that verifies the signature, and that the same row's
+   commitment opens to the secret behind the link tag.
 
-The request carries the epoch, link tag, and proof receipt. It does not carry
-the selected row index, MAYO public key, MAYO signature, or link secret. The
-proof's public journal contains only the epoch and the digests and tag needed
-to bind it to the request. This is a project-specific generic ZK construction;
-it is not MAYORS, and it is not a native MAYO ring-signature algorithm.
+The request carries the epoch, the link tag and the proof receipt. It does
+not carry the selected row index, the MAYO signature or the link secret. The
+proof's public journal contains only the epoch and the digests and tag
+needed to bind it to the request and ring. This is a project-specific generic
+zero-knowledge construction; it is not MAYORS, and it is not a native MAYO
+ring-signature algorithm.
 
 ## 2. Mathematical objects
 
-Let the protocol identifier be the byte string
-`ppml-healthcare/msz-lrs/v1`. For a byte string `z`, define
-`LP(z) = U32BE(|z|) || z`, where `U32BE` is a four-byte unsigned big-endian
-integer. Let `H(x) = SHAKE256(x, 32 bytes)`. The implementation uses
-domain-separated strings exactly as shown below.
+Let the protocol identifier be `P = "ppml-healthcare/msz-lrs/v2"`. For a byte
+string `z`, define `LP(z) = U32BE(|z|) || z`, where `U32BE` / `U64BE` are
+big-endian unsigned integers of four / eight bytes. Let `H(x) = SHA-256(x)`.
+Domain-separation strings are used exactly as shown below.
 
-Each member `i` has a MAYO-3 keypair `(pk_i, sk_i)` and an independently
-sampled secret `x_i` of 32 bytes. Its public membership row contains:
+> Version 2 replaced the earlier SHAKE256-based hashes with SHA-256 because
+> RISC Zero accelerates SHA-256 in hardware; see section 6.
+
+Each member `i` has a MAYO keypair `(pk_i, sk_i)` of the profile's parameter
+set and an independently sampled 32-byte secret `x_i`. Its public membership
+row is:
 
 ```text
 row_i = "MSZMEM01" || U32BE(|pk_i|) || pk_i || C_i
-C_i   = H("MSZ-LRS/member-commit/v1" || LP(protocol_id) || x_i)
+C_i   = H("MSZ-LRS/member-commit/v1" || LP(P) || x_i)
 ```
 
 The hospital's opaque credential contains its MAYO secret key and `x_i`:
@@ -46,220 +57,254 @@ The hospital's opaque credential contains its MAYO secret key and `x_i`:
 credential_i = "MSZKEY01" || U32BE(|sk_i|) || sk_i || x_i
 ```
 
-The `MSZMEM01` and `MSZKEY01` values are eight-byte format markers. They
-version the encodings; they are not hash inputs to `C_i` or the link tag.
+`MSZMEM01` and `MSZKEY01` are eight-byte format markers; they are not inputs
+to `C_i` or the link tag. The compact public-key length identifies the MAYO
+parameter set (MAYO-1 1420 B, MAYO-2 4368 B, MAYO-3 2986 B, MAYO-5 5554 B,
+MAYO-TOY 96 B), and a ring must use a single parameter set.
 
 ### Where MAYO's signature equation fits
 
 MAYO is a multivariate quadratic signature scheme in the Oil-and-Vinegar
-family. At a high level its public key describes a quadratic map over a small
-finite field. For a message `A`, the implementation's MAYO library derives a
-target `t` from the message and salt; a signature vector `sigma` verifies when
-the public map evaluates to that target:
+family. Its public key describes a quadratic map `P*` over a small finite
+field. For a message `A` the signer derives a target `t` from the message and
+a salt, and a signature `sigma` verifies when
 
 ```text
 P*_pk(sigma) = t(A, salt)
 ```
 
 The private trapdoor makes finding such a preimage practical for the signer;
-finding one from the public map alone is the underlying hard problem. MAYO's
-construction modifies the Oil-and-Vinegar map to keep public keys compact.
-The MAYO LRS code does not implement this finite-field arithmetic itself: it
-calls the `pq-mayo` `Mayo3` signing and verification APIs. This equation is a
-high-level signature relation, while the protocol relation below adds hidden
-ring membership and link-secret binding. See the [MAYO design overview](https://pqmayo.org/about/)
-and [MAYO specification resources](https://pqmayo.org/resources/) for the
-primitive's construction and exact parameter-level details.
+finding one from the public map alone is the underlying hard problem. The
+compact public key stores a seed from which the large matrices `P1` and `P2`
+are expanded with AES-128-CTR, plus `P3` directly. The LRS code does not
+implement the field arithmetic itself: it calls the `pq-mayo` crate (vendored,
+see section 6). See the [MAYO design overview](https://pqmayo.org/about/) and
+[MAYO specification resources](https://pqmayo.org/resources/).
 
-For epoch `e`, the ordered ring is `R_e = [row_1, ..., row_n]`. The
-implementation accepts 2 through 32 rows, sorts by `(pk_i, C_i)`, and rejects
-noncanonical order, duplicate public keys, and duplicate commitments. Its
-digest is:
+### MAYO-TOY
+
+`MAYO-TOY` is a parameter set added to the vendored crate: the unchanged MAYO
+algorithm with tiny dimensions (`m = 16, o = 4, k = 4, v = 4`, `n = 8`) and
+field polynomial `f(z) = z^16 + 8z^3 + z^2 + 1`, which is irreducible over
+GF(16) = GF(2)[x]/(x^4 + x + 1) (checked with Rabin's test, which also
+accepts the published MAYO-1 and MAYO-2 polynomials). Its signatures are
+**forgeable**. It exists only so that a real zero-knowledge proof finishes in
+about 100 seconds on a laptop CPU for demonstrations.
+
+### Ring and link tag
+
+For epoch `e`, the ring is `R_e = [row_1, ..., row_n]`. The implementation
+accepts 2 through 32 rows, sorted by `(pk_i, C_i)`, and rejects noncanonical
+order, duplicate public keys, duplicate commitments and mixed parameter sets.
+Its digest is:
 
 ```text
-rd = H("MSZ-LRS/ring/v1" || LP(protocol_id) || U64BE(e) ||
+rd = H("MSZ-LRS/ring/v1" || LP(P) || U64BE(e) ||
        U32BE(n) || LP(pk_1) || C_1 || ... || LP(pk_n) || C_n)
 ```
-
-Here `n` is the number of rows. Since rows are in canonical order, the same
-membership snapshot produces the same digest. The epoch is included so that
-the digest is tied to the selected snapshot number.
 
 The link tag for member `i` at epoch `e` is:
 
 ```text
-N_e,i = H("MSZ-LRS/link-tag/v1" || LP(protocol_id) || U64BE(e) || x_i)
+N_e,i = H("MSZ-LRS/link-tag/v1" || LP(P) || U64BE(e) || x_i)
 ```
 
-Thus repeated requests from the same credential in one epoch produce the
-same tag. Different random secrets normally produce different tags. Changing
-the epoch changes the tag. The tag input does not include the request, ring
-digest, or scope; see [linkability scope](#7-linkability-and-scope).
+Repeated requests from the same credential in one epoch produce the same tag;
+different secrets give different tags; a new epoch changes every tag. The tag
+input does not include the request, ring digest or scope; see
+[section 8](#8-linkability-and-scope).
 
 ## 3. Binding the proof to a request
 
-The Python client encodes the request authentication core as fixed-order,
-length-prefixed binary fields when it has the MAYO adapter's ring digest
-operation. The core includes protocol version, epoch, ring digest, request ID,
-creation and optional expiry time, model ID/version/hash, KEM ciphertext,
-encrypted-feature nonce and ciphertext, and response-correlation bytes. The
-proof does not authenticate plaintext patient features: it authenticates the
-encrypted request fields that the server receives.
+The hospital encodes the request authentication core as fixed-order,
+length-prefixed binary fields (`protocol/messages.py:
+request_authentication_message`): protocol version, epoch, ring digest,
+request ID, creation and optional expiry time, model ID/version/hash, KEM
+ciphertext, encrypted-feature nonce and ciphertext, and the
+response-correlation token. The proof does not authenticate plaintext patient
+features; it authenticates the encrypted request fields the server receives.
 
-The native code hashes that core and the scope independently:
+The native code hashes the core and the scope:
 
 ```text
-md = H("MSZ-LRS/request-core/v1" || LP(protocol_id) || LP(request_core))
-sd = H("MSZ-LRS/scope/v1" || LP(protocol_id) || LP(scope))
+md = H("MSZ-LRS/request-core/v1" || LP(P) || LP(request_core))
+sd = H("MSZ-LRS/scope/v1" || LP(P) || LP(scope))
 ```
 
-The project uses the scope `ppml-healthcare/request-auth/v1`. The message
-signed by MAYO-3 is a second, fixed-size statement:
+with the scope `ppml-healthcare/request-auth/v1`. MAYO signs a fixed-size
+digest of the full statement:
 
 ```text
-A = "MSZ-LRS/auth-message/v1" || LP(protocol_id) || U64BE(e) || rd || md || sd || N_e,i
+A       = H("MSZ-LRS/auth-message/v1" || LP(P) || U64BE(e) || rd || md || sd || N_e,i)
 sigma_i = MAYO.Sign(sk_i, A)
 ```
 
-The proof therefore binds the MAYO signature to this epoch, exact ring
-snapshot, encrypted request, scope, and tag. A changed request or context
-changes the statement and should invalidate verification.
+Signing the 32-byte digest `A`, rather than the statement itself, keeps
+MAYO's internal SHAKE256 hashing to a single block inside the zkVM. The
+signature is bound to this epoch, exact ring snapshot, encrypted request,
+scope and tag; changing any of them invalidates verification.
 
 ## 4. The zero-knowledge relation
 
-For public statement
+### Public statement (the journal)
 
 ```text
-P = (e, rd, md, sd, N)
+S = (e, rd, md, sd, N, ekd)
+ekd = H("MSZ-LRS/expanded-keys/v1" || LP(P) || rd || U32BE(n) || d_1 || ... || d_n)
+d_j = H(P1_j || P2_j)        (expanded key of member j, as little-endian u32 words)
 ```
 
-the prover supplies private witness
+### Inputs
+
+| Input | Visibility | Content |
+| --- | --- | --- |
+| `e, R_e, rd, md, sd, N, d_1..d_n` | inputs to the guest; `S` is committed | epoch, ring, digests, tag, expanded-key digests |
+| `j` | **private** | ring index of the signer |
+| `x` | **private** | link secret |
+| `sigma` | **private** | MAYO signature |
+| `P1_j || P2_j` | **private** | the signer's expanded public key |
+
+### Guest checks
+
+The guest (`native/msz_lrs/methods/guest/src/main.rs`) accepts exactly when:
 
 ```text
-w = (R_e, j, x, sigma)
-```
-
-where `j` is a ring index, `x` a 32-byte link secret, and `sigma` a MAYO
-signature. The guest accepts exactly when all checks hold:
-
-```text
-1. R_e is canonical and has 2 <= |R_e| <= 32.
+1. R_e is canonical, has 2 <= |R_e| <= 32, and uses one MAYO parameter set.
 2. RingDigest(e, R_e) = rd.
-3. Commit(x) = commitment(R_e[j]).
-4. Tag(e, x) = N.
-5. MAYO.Verify(pk(R_e[j]), A(e, rd, md, sd, N), sigma) = true.
+3. There is one d per member, and j < |R_e|.
+4. Commit(x) = commitment(R_e[j]).
+5. Tag(e, x) = N.
+6. H(supplied P1 || P2) = d_j.
+7. MAYO.Verify(pk(R_e[j]), A(e, rd, md, sd, N), sigma) = true,
+   using the supplied P1 || P2 and P3 unpacked from pk(R_e[j]).
 ```
 
-The same `j` is used for checks 3 and 5. This is the key relation: the secret
-behind the public tag and the key that verifies the MAYO signature must belong
-to one and the same enrolled row. Proving these checks in one guest execution
-is intended to hide `j`, `x`, and `sigma` from the verifier.
+The same `j` is used in checks 4, 6 and 7. This is the key relation: the
+secret behind the public tag and the key that verifies the MAYO signature
+must belong to one and the same enrolled row. On success the guest commits
+`S` to the RISC Zero journal; it never commits the witness.
 
-On success the guest commits `P` to the RISC Zero journal. It does not commit
-the witness or the full ring to the journal. The host verifies the receipt
-against the guest image ID and compares its journal with a statement
-recomputed from the request and current ring. The ring and witness are inputs
-to guest execution, not fields in the Python `RequestEnvelope`.
+### Why the expanded key is a witness
+
+Expanding `P1 || P2` from the public-key seed costs hundreds of kilobytes of
+AES-128-CTR output, and RISC Zero has no AES accelerator: in-guest expansion
+was about 80% of the original proving cost. Instead, the prover supplies the
+expansion and the guest checks it against `d_j` with the accelerated SHA-256
+circuit. This is sound only because the **verifier recomputes every `d_j`
+itself** from the public member rows and checks `ekd`: a prover cannot
+substitute a different expansion without changing `ekd`.
 
 ## 5. Operations in the code
 
-### Enrollment / key generation
+The native executable (`native/msz_lrs/src/main.rs`) reads one JSON object on
+stdin and writes one JSON object on stdout.
 
-`keygen` generates a MAYO-3 keypair and a random `x`, then returns the
-encoded public row and credential. The membership service stores the row in
-an epoch ring; the hospital protects the credential. The present command
-creates both values but does not implement an enrollment authority, proof of
-possession workflow, hardware-backed storage, or identity-to-row governance.
+| Operation | Purpose |
+| --- | --- |
+| `keygen {parameter_set}` | Generate a MAYO keypair of the requested set and a random `x`; return the encoded row and credential |
+| `sign {credential, ring, message, scope, epoch, proof_mode, receipt_kind, segment_po2}` | Find the signer's row by its commitment, compute `rd, md, sd, N, A`, MAYO-sign `A`, expand every member key and compute `d_j`, prove the guest relation, verify the receipt locally, return the bincode-encoded receipt and the tag |
+| `verify {proof, ring, message, scope, epoch, link_tag, proof_mode}` | Verify the receipt for the pinned guest image ID, then require its journal to equal `S` **recomputed** from the supplied ring, request core, scope, tag and freshly expanded member keys |
+| `estimate {same as sign}` | Execute the guest without proving; report cycles and segments |
+| `info` | Version, guest image ID, production-build flag, supported parameter sets |
 
-### Signing and proving
+Proof options:
 
-`sign` decodes the credential and canonical ring, finds the row whose
-commitment equals `Commit(x)`, computes `rd`, `md`, `sd`, and `N`, signs `A`
-with MAYO-3, and asks RISC Zero to prove the guest relation. It verifies its
-own receipt and expected journal before returning the encoded receipt and
-32-byte tag. The selected index and MAYO signature exist in prover-side
-execution inputs; neither is returned as an explicit request field.
-
-### Verification
-
-`verify` decodes and validates the supplied ring, verifies the receipt for
-the pinned guest image, and compares the journal against the epoch, current
-ring digest, request digest, scope digest, and supplied tag. Thus a proof for
-another ring or request should fail even if its receipt is otherwise valid.
-The membership registry and epoch policy remain application responsibilities:
-the verifier must be given the authoritative current snapshot, not a
-requester's arbitrary ring.
+- `proof_mode = "prove"` produces a real receipt. `"dev"` runs the guest
+  (all checks still execute) but returns an unproven placeholder receipt for
+  debugging. A verifier in `prove` mode rejects such receipts; the
+  `RISC0_DEV_MODE` environment variable is refused; and building with
+  `--features production` compiles dev mode out entirely.
+- `receipt_kind = "composite"` returns one STARK per segment (fast to make,
+  about 280 KB per segment); `"succinct"` recursively compresses to a
+  constant-size receipt of about 250 KB.
+- `segment_po2` optionally limits segment size.
 
 ### Linking
 
-The adapter's `link(a, b)` compares the 32-byte tags in constant time. It
-returns true only when both signatures also carry equal epoch, ring digest,
-and scope metadata. Linking does not rerun proof verification; callers must
-verify proofs before relying on a tag. The in-memory rate limiter stores
-verified signatures and applies this operation over its sliding window.
+`MayoScopedZKLRSAdapter.link(a, b)` compares the 32-byte tags in constant time
+and requires equal epoch, ring digest and scope metadata. Linking does not
+re-verify proofs; the server's rate limiter only stores signatures that
+already passed verification.
 
-## 6. Python/native boundary
+## 6. Implementation notes
 
-The application selects only `MayoScopedZKLRSAdapter`. Python invokes the
-native executable with one JSON object on stdin and parses one JSON object on
-stdout. Binary fields use standard Base64. The adapter removes
-`RISC0_DEV_MODE` from the child environment, applies a subprocess timeout,
-and fails closed when the executable is absent or returns malformed output.
-The native executable also rejects `RISC0_DEV_MODE`.
+- **Versions.** RISC Zero 3.0.6 (in-process CPU prover) and `pq-mayo` 0.6.0.
+- **Vendored `pq-mayo`.** `native/msz_lrs/vendor/pq-mayo` adds two public
+  functions, `expand_p1_p2_limbs` and `verify_with_expanded_p1_p2`, and the
+  `MayoToy` parameter set. Both the host and the guest use it through Cargo
+  `[patch.crates-io]`.
+- **Hashing.** All protocol hashes use RISC Zero's SHA-256 implementation,
+  which is accelerated in the guest and a plain SHA-256 on the host, so both
+  sides produce identical bytes. The Python adapter reproduces `rd` and `N`
+  with `hashlib.sha256` (tested against fixed vectors).
+- **Guest input.** Byte-heavy data is passed as a raw bincode frame and a
+  `u32` word slice instead of RISC Zero's per-byte serde encoding, and byte
+  fields use a single byte-string encoding.
+- **Cost.** For a 2-member ring the guest runs about 0.16 M cycles for
+  MAYO-TOY (one segment, about 100 s to prove on an 8-thread laptop), 1.8 M
+  for MAYO-2, 11.3 M for MAYO-3 and about 25 M for MAYO-5. MAYO-3 originally
+  took 65 M cycles before the expanded-key witness and SHA-256 changes.
+- **Python boundary.** `MayoScopedZKLRSAdapter` invokes the executable with
+  a per-operation timeout, strips `RISC0_DEV_MODE` from its environment,
+  bounds and path-redacts error output, and fails closed when the executable
+  is missing or returns malformed output. Member rows, credentials and
+  receipts are opaque byte strings to the rest of the library.
 
-The native workspace pins RISC Zero 3.0.6 and `pq-mayo` 0.6.0; the selected
-parameter type is `Mayo3`. MAYO signing and verification use the Rust
-`pq-mayo` crate. The Python code treats member rows, credentials, and proof
-receipts as opaque byte strings.
+## 7. Where ring authenticity comes from
 
-## 7. Linkability and scope
+The verifier must check proofs against the **authoritative** ring for the
+epoch, not a ring chosen by the requester. In this project the membership
+registry publishes each epoch with an ML-DSA signature over its number, issue
+time and sorted member rows, and both hospitals and the server accept a ring
+only after `verify_epoch`. The registry assigns strictly increasing epoch
+numbers, so one registry never reuses an epoch number for a different ring.
 
-The protocol has one request-authentication scope today, so the stable
-epoch-scoped tag provides the desired repeat-detection input for that flow.
-The `scope_digest` is included in the MAYO-signed statement and receipt, and
-the Python `link()` method also requires matching scope metadata. However,
-because `N` itself is derived from only `(epoch, x)`, the public tag is the
-same across scopes within an epoch. An observer who sees tags directly could
-therefore correlate them across scopes even though the current adapter's
-`link()` method reports false for different scopes. A future design requiring
-unlinkability across scopes would need a different tag derivation and matching
-proof relation, followed by new analysis and tests.
+## 8. Linkability and scope
 
-Similarly, the tag formula includes the epoch but not the ring digest. The
-system must treat epoch numbers as globally unique and non-reusable. Reusing
-an epoch number for a different ring can cause the same member's tag to recur;
-the adapter additionally checks ring digests when linking, but that does not
-hide equality of the raw public tag. Epoch uniqueness and privacy across
-membership authorities are protocol assumptions, not enforced by the hash.
+There is one request-authentication scope today, so the epoch-scoped tag is
+the intended repeat-detection input for that flow. The scope digest is part
+of the signed statement and the journal, and `link()` requires matching scope
+metadata. However, `N` is derived only from `(e, x)`, so the raw tag is the
+same across scopes within an epoch; an observer who sees tags directly could
+correlate them across scopes. A design needing cross-scope unlinkability
+would need a different tag derivation and matching proof relation.
 
-## 8. Intended properties and limits
+The tag includes the epoch but not the ring digest, so epoch numbers must be
+globally unique per membership authority (the registry guarantees this for
+itself). Two different authorities that reuse epoch numbers with the same
+member secret would produce equal tags.
 
-Under the intended zero-knowledge behavior, a verifier learns that some row
-in the stated ring signed the request and learns the epoch-scoped equality
-tag, without learning which row. This is an intended property of the
-construction, not a proved claim in this repository. The membership authority
-still knows which organization it enrolled; this mechanism does not hide
-identity from that authority or prevent it from colluding with the verifier.
+## 9. Intended properties and limits
 
-The implementation is research code and currently lacks a formal reduction,
-independent audit, official MAYO Round 3 KAT comparison, production enrollment
-and credential lifecycle, and demonstrated native build on this Windows
-host. The RISC Zero proof configuration and serialized receipt must be
-independently checked for witness privacy, soundness, and side-channel
-behavior. Pinning crate versions alone does not establish those properties.
-The use of MAYO does not by itself make the whole construction
-post-quantum-secure; the proof system and hash security assumptions also need
-analysis. The successful unit tests cover encodings, digest agreement, and
+Under the intended zero-knowledge behaviour of RISC Zero receipts, a verifier
+learns that some row of the stated ring signed the request, plus the
+epoch-scoped equality tag, without learning which row. This is an intended
+property, not a proved claim in this repository. The membership registry
+still knows which organisation owns each row; this mechanism does not hide
+identity from it or prevent it from colluding with the verifier.
+
+The implementation is research code. It lacks a formal security reduction,
+an independent audit and a comparison of `pq-mayo` against the official MAYO
+known-answer tests. The proof configuration and receipts have not been
+independently checked for witness privacy, soundness or side channels.
+MAYO-TOY is insecure by design. Using MAYO does not by itself make the whole
+construction post-quantum secure; the proof system and hash assumptions also
+need analysis. The native backend has been built and run end to end under
+WSL (Ubuntu), with real proofs for MAYO-TOY; full MAYO-3 proofs take hours on
+a laptop CPU. The unit tests cover encodings, digest agreement and the
 application flow, not anonymity or unforgeability.
 
 Use synthetic data only. Do not describe this implementation as formally
 anonymous, uncrackable, production-ready, or a certified post-quantum LRS.
 
-## 9. Relevant code
+## 10. Relevant code
 
-- `native/msz_lrs/core/src/lib.rs`: encodings, hashes, ring checks, statement.
-- `native/msz_lrs/src/main.rs`: key generation, MAYO signing, proving, verify.
-- `native/msz_lrs/methods/guest/src/main.rs`: witness relation checked in guest.
-- `src/ppml_healthcare/crypto/mayo_zk_lrs.py`: Python adapter and link logic.
-- `src/ppml_healthcare/protocol/client.py`: authenticated request core.
-- `src/ppml_healthcare/protocol/validation.py`: proof verification in flow.
+- `native/msz_lrs/core/src/lib.rs`: encodings, hashes, ring checks, statement types.
+- `native/msz_lrs/src/main.rs`: key generation, MAYO signing, key expansion, proving, verification, `info`/`estimate`.
+- `native/msz_lrs/methods/guest/src/main.rs`: the relation checked inside the zkVM.
+- `native/msz_lrs/vendor/pq-mayo/`: patched MAYO implementation and MAYO-TOY.
+- `src/ppml_healthcare/crypto/mayo_zk_lrs.py`: Python adapter, ring digest, link tag and link logic.
+- `src/ppml_healthcare/protocol/messages.py`: the authenticated request core.
+- `src/ppml_healthcare/hospital.py`: proof generation in `HospitalClient.prepare_request`.
+- `src/ppml_healthcare/protocol/validation.py`: proof verification in the server's validation pipeline.
+- `src/ppml_healthcare/registry.py`: signed epochs (`verify_epoch`).
