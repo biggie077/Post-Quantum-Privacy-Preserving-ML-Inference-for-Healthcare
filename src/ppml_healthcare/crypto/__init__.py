@@ -1,1 +1,1 @@
-"""Cryptographic adapter interfaces; implementations are intentionally absent."""
+"""Cryptographic adapters: ML-KEM, ML-DSA, AES-GCM, HKDF, keystore and the MAYO LRS."""

@@ -36,14 +36,6 @@ def _normalize(value: Any) -> Any:
     raise SchemaValidationError(f"unsupported canonical value type: {type(value).__name__}")
 
 
-def canonical_object(value: Any) -> dict[str, Any]:
-    """Return normalized object fields. Top-level values must be mappings/dataclasses."""
-    normalized = _normalize(value)
-    if not isinstance(normalized, dict):
-        raise SchemaValidationError("canonical object must be a dataclass or mapping")
-    return normalized
-
-
 def canonical_bytes(value: Any) -> bytes:
     """Serialize with sorted keys, compact separators, UTF-8, and no NaN/Infinity."""
     try:

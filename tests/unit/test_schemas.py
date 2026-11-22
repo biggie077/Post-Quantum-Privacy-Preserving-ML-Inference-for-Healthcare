@@ -5,34 +5,30 @@ import unittest
 from datetime import UTC, datetime, timedelta
 
 from ppml_healthcare.errors import SchemaValidationError
+from ppml_healthcare.models.toy import TOY_RISK_SCHEMA
 from ppml_healthcare.schemas import (
     EncryptedPayload,
     ModelDescriptor,
     RequestEnvelope,
     ResponseEnvelope,
-    SyntheticFeatures,
 )
 from ppml_healthcare.serialization import canonical_bytes
+
+PATIENT = {"age_years": 42, "systolic_bp": 120, "diastolic_bp": 80, "bmi": 24.5}
 
 
 def valid_model() -> ModelDescriptor:
     return ModelDescriptor("toy-risk-v1", "1.0.0", "a" * 64)
 
 
-class SyntheticFeaturesTests(unittest.TestCase):
-    def test_accepts_synthetic_feature_vector(self) -> None:
-        features = SyntheticFeatures(42.0, 120.0, 80.0, 24.5)
-        self.assertEqual(features.age_years, 42.0)
+class FeatureSchemaTests(unittest.TestCase):
+    def test_accepts_values_in_range(self) -> None:
+        self.assertEqual(TOY_RISK_SCHEMA.validate(PATIENT), PATIENT)
 
-    def test_rejects_non_finite_and_out_of_range_values(self) -> None:
-        with self.assertRaises(SchemaValidationError):
-            SyntheticFeatures(math.nan, 120.0, 80.0, 24.5)
-        with self.assertRaises(SchemaValidationError):
-            SyntheticFeatures(121.0, 120.0, 80.0, 24.5)
-
-    def test_rejects_boolean_as_numeric_feature(self) -> None:
-        with self.assertRaises(SchemaValidationError):
-            SyntheticFeatures(True, 120.0, 80.0, 24.5)  # type: ignore[arg-type]
+    def test_rejects_non_finite_out_of_range_and_boolean_values(self) -> None:
+        for bad in (math.nan, 121.0, True):
+            with self.assertRaises(SchemaValidationError):
+                TOY_RISK_SCHEMA.validate({**PATIENT, "age_years": bad})
 
 
 class EnvelopeTests(unittest.TestCase):
@@ -129,15 +125,3 @@ class EnvelopeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-def test_request_ttl_setting_is_loaded_and_validated() -> None:
-    import pytest
-
-    from ppml_healthcare.config import Settings, load_settings
-    from ppml_healthcare.errors import SchemaValidationError
-
-    assert Settings().request_ttl_seconds == 300
-    assert load_settings({"PPML_REQUEST_TTL_SECONDS": "7200"}).request_ttl_seconds == 7200
-    with pytest.raises(SchemaValidationError):
-        load_settings({"PPML_REQUEST_TTL_SECONDS": "0"})

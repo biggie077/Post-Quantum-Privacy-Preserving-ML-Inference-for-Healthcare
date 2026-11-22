@@ -4,15 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ppml-healthcare"
-version = "0.1.0"
-description = "Synthetic-only PPML inference research prototype with a local demo and protocol library"
+version = "0.2.0"
+description = "Library for anonymous, linkable, post-quantum authenticated ML inference between hospitals and a server (research prototype)"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Proprietary research prototype" }
 dependencies = ["cryptography==50.0.2"]
 
 [project.scripts]
-ppml-healthcare-demo = "ppml_healthcare.app:main"
+ppml-healthcare = "ppml_healthcare.app:main"
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<10", "ruff>=0.12,<1"]

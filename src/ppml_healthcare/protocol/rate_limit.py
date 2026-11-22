@@ -1,10 +1,11 @@
-"""Sliding-window limiter driven by the selected LRS link operation."""
+"""Anonymous rate limiting: count requests whose LRS signatures link."""
 
 from __future__ import annotations
 
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -12,7 +13,17 @@ from ppml_healthcare.crypto.lrs import LRSAdapter, LRSSignature
 
 
 class AnonymousRateLimiter(Protocol):
-    def accept(self, signature: LRSSignature, scope: bytes, limit: int) -> bool: ...
+    def accept(self, signature: LRSSignature, scope: bytes, limit: int) -> bool:
+        """Record the request if the signer is under ``limit``; else refuse."""
+        ...
+
+    def usage(self, signature: LRSSignature, scope: bytes) -> int:
+        """How many recorded requests in the window link to ``signature``."""
+        ...
+
+    def prune(self) -> int:
+        """Drop entries older than the window; return how many were removed."""
+        ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,9 +34,10 @@ class _Entry:
 
 
 class InMemoryLinkabilityRateLimiter:
-    """Process-local sliding-window limit based on pairwise LRS link checks.
+    """Process-local sliding window based on pairwise LRS link checks.
 
-    Every accepted proof is retained for at most ``window_seconds``.
+    A multi-worker deployment needs a shared store implementing
+    :class:`AnonymousRateLimiter`.
     """
 
     def __init__(
@@ -34,14 +46,12 @@ class InMemoryLinkabilityRateLimiter:
         *,
         window_seconds: float = 60.0,
         max_entries: int = 100_000,
-        clock=time.monotonic,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        if not callable(getattr(lrs, "link", None)):
-            raise ValueError("LRS adapter must provide linkability checks")
-        if not isinstance(window_seconds, (int, float)) or isinstance(window_seconds, bool):
-            raise ValueError("window_seconds must be positive")
+        if isinstance(window_seconds, bool) or not isinstance(window_seconds, (int, float)):
+            raise ValueError("window_seconds must be a positive number")
         if window_seconds <= 0:
-            raise ValueError("window_seconds must be positive")
+            raise ValueError("window_seconds must be a positive number")
         if isinstance(max_entries, bool) or not isinstance(max_entries, int) or max_entries <= 0:
             raise ValueError("max_entries must be a positive integer")
         self._lrs = lrs
@@ -56,23 +66,40 @@ class InMemoryLinkabilityRateLimiter:
             return False
         if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
             return False
-        now = self._clock()
         with self._lock:
-            cutoff = now - self._window
-            while self._entries and self._entries[0].timestamp <= cutoff:
-                self._entries.popleft()
-
-            linked_count = 0
+            now = self._prune_locked()
             try:
-                for entry in self._entries:
-                    if entry.scope == scope and self._lrs.link(signature, entry.signature):
-                        linked_count += 1
+                linked = self._count_locked(signature, scope)
             except Exception:
-                # An adapter failure must reject the request; do not grant a
-                # rate-limit bypass when linkability cannot be evaluated.
+                # If linkability cannot be evaluated, refuse rather than
+                # granting a rate-limit bypass.
                 return False
-
-            if linked_count >= limit or len(self._entries) >= self._max_entries:
+            if linked >= limit or len(self._entries) >= self._max_entries:
                 return False
             self._entries.append(_Entry(now, scope, signature))
             return True
+
+    def usage(self, signature: LRSSignature, scope: bytes) -> int:
+        with self._lock:
+            self._prune_locked()
+            return self._count_locked(signature, scope)
+
+    def prune(self) -> int:
+        with self._lock:
+            before = len(self._entries)
+            self._prune_locked()
+            return before - len(self._entries)
+
+    def _prune_locked(self) -> float:
+        now = self._clock()
+        cutoff = now - self._window
+        while self._entries and self._entries[0].timestamp <= cutoff:
+            self._entries.popleft()
+        return now
+
+    def _count_locked(self, signature: LRSSignature, scope: bytes) -> int:
+        return sum(
+            1
+            for entry in self._entries
+            if entry.scope == scope and self._lrs.link(signature, entry.signature)
+        )

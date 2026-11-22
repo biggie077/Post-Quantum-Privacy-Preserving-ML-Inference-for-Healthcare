@@ -1,10 +1,9 @@
-"""ML-DSA server-signature adapter backed by ``cryptography``."""
+"""ML-DSA (FIPS 204) signatures backed by ``cryptography``."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import mldsa
@@ -14,14 +13,6 @@ from cryptography.hazmat.primitives.asymmetric import mldsa
 class SignatureKeyPair:
     public_key: bytes
     private_key: bytes
-
-
-class ServerSignatureAdapter(Protocol):
-    def generate_keypair(self) -> SignatureKeyPair: ...
-
-    def sign(self, private_key: bytes, message: bytes) -> bytes: ...
-
-    def verify(self, public_key: bytes, message: bytes, signature: bytes) -> bool: ...
 
 
 class MLDSAParameterSet(StrEnum):
@@ -42,7 +33,7 @@ _PUBLIC_KEY_TYPES = {
 }
 
 
-class CryptographyMLDSAAdapter:
+class MLDSAAdapter:
     """ML-DSA signature adapter. Private-key bytes are the raw 32-byte seed."""
 
     DEFAULT_CONTEXT = b"PPML-Healthcare-Response-v1"

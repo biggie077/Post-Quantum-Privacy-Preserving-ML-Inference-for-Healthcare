@@ -14,6 +14,7 @@ use rand::{Rng, rng};
 use risc0_zkvm::sha::{Impl, Sha256};
 use risc0_zkvm::{
     ExecutorEnv, ProverOpts, Receipt, VerifierContext, default_executor, default_prover,
+    sha::Digest,
 };
 use serde::{Deserialize, Serialize};
 use signature::Signer;
@@ -44,6 +45,8 @@ struct ProofOptions {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Input {
+    /// Backend version, guest image ID and build flavour.
+    Info,
     Keygen {
         /// MAYO-1, MAYO-2, MAYO-3 (default), MAYO-5, or the insecure MAYO-TOY.
         #[serde(default)]
@@ -283,6 +286,12 @@ fn run() -> Result<()> {
     io::stdin().read_to_string(&mut raw)?;
     let input: Input = serde_json::from_str(&raw)?;
     match input {
+        Input::Info => encode(&serde_json::json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "image_id": Digest::from(MSZ_LRS_GUEST_ID).to_string(),
+            "production": cfg!(feature = "production"),
+            "parameter_sets": ["MAYO-1", "MAYO-2", "MAYO-3", "MAYO-5", "MAYO-TOY"],
+        })),
         Input::Keygen { parameter_set } => {
             let name = parameter_set.as_deref().unwrap_or("MAYO-3");
             let set = MayoSet::from_name(name)

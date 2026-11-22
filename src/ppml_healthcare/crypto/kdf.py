@@ -2,17 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Protocol
-
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 
-class KDFAdapter(Protocol):
-    def derive_key(self, input_key_material: bytes, context: bytes, length: int = 32) -> bytes: ...
-
-
-class HKDFSHA256Adapter:
+class HKDFAdapter:
     """Derive key material with HKDF-SHA-256; ``context`` maps to HKDF info."""
 
     _MAX_LENGTH = 255 * 32

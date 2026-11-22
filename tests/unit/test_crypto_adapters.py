@@ -4,16 +4,16 @@ import unittest
 
 from cryptography.exceptions import InvalidTag
 
-from ppml_healthcare.crypto.aead import AES256GCMAdapter
-from ppml_healthcare.crypto.kdf import HKDFSHA256Adapter
-from ppml_healthcare.crypto.kem import CryptographyMLKEMAdapter
-from ppml_healthcare.crypto.server_signatures import CryptographyMLDSAAdapter
+from ppml_healthcare.crypto.aead import AESGCMAdapter
+from ppml_healthcare.crypto.kdf import HKDFAdapter
+from ppml_healthcare.crypto.kem import MLKEMAdapter
+from ppml_healthcare.crypto.signatures import MLDSAAdapter
 from ppml_healthcare.schemas import EncryptedPayload
 
 
 class KEMAdapterTests(unittest.TestCase):
     def test_encapsulate_decapsulate_round_trip_and_freshness(self) -> None:
-        adapter = CryptographyMLKEMAdapter()
+        adapter = MLKEMAdapter()
         keypair = adapter.generate_keypair()
         first = adapter.encapsulate(keypair.public_key)
         second = adapter.encapsulate(keypair.public_key)
@@ -31,7 +31,7 @@ class KEMAdapterTests(unittest.TestCase):
         self.assertEqual(len(first.shared_secret), 32)
 
     def test_wrong_private_key_does_not_recover_original_secret(self) -> None:
-        adapter = CryptographyMLKEMAdapter()
+        adapter = MLKEMAdapter()
         sender_key = adapter.generate_keypair()
         other_key = adapter.generate_keypair()
         encapsulation = adapter.encapsulate(sender_key.public_key)
@@ -40,7 +40,7 @@ class KEMAdapterTests(unittest.TestCase):
         self.assertNotEqual(encapsulation.shared_secret, recovered)
 
     def test_rejects_wrong_length_ciphertext(self) -> None:
-        adapter = CryptographyMLKEMAdapter()
+        adapter = MLKEMAdapter()
         keypair = adapter.generate_keypair()
         with self.assertRaises(ValueError):
             adapter.decapsulate(keypair.private_key, b"bad")
@@ -48,7 +48,7 @@ class KEMAdapterTests(unittest.TestCase):
 
 class KDFAdapterTests(unittest.TestCase):
     def test_context_separates_derived_keys_and_is_deterministic(self) -> None:
-        adapter = HKDFSHA256Adapter(salt=b"unit-test-salt")
+        adapter = HKDFAdapter(salt=b"unit-test-salt")
         material = b"shared secret test fixture"
         first = adapter.derive_key(material, b"protocol/v1/request/one")
         same = adapter.derive_key(material, b"protocol/v1/request/one")
@@ -60,12 +60,12 @@ class KDFAdapterTests(unittest.TestCase):
 
     def test_rejects_invalid_output_length(self) -> None:
         with self.assertRaises(ValueError):
-            HKDFSHA256Adapter().derive_key(b"secret", b"context", length=0)
+            HKDFAdapter().derive_key(b"secret", b"context", length=0)
 
 
-class AES256GCMAdapterTests(unittest.TestCase):
+class AESGCMAdapterTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.adapter = AES256GCMAdapter()
+        self.adapter = AESGCMAdapter()
         self.key = b"K" * 32
         self.plaintext = b"synthetic features only"
         self.aad = b"request/v1/model/id"
@@ -103,7 +103,7 @@ class AES256GCMAdapterTests(unittest.TestCase):
 
 class MLDSAAdapterTests(unittest.TestCase):
     def test_keygen_sign_verify_and_tamper_rejection(self) -> None:
-        adapter = CryptographyMLDSAAdapter()
+        adapter = MLDSAAdapter()
         keypair = adapter.generate_keypair()
         message = b"canonical response test bytes"
         signature = adapter.sign(keypair.private_key, message)
@@ -113,8 +113,8 @@ class MLDSAAdapterTests(unittest.TestCase):
         self.assertFalse(adapter.verify(keypair.public_key, message, signature[:-1] + b"!"))
 
     def test_wrong_public_key_and_context_are_rejected(self) -> None:
-        signer = CryptographyMLDSAAdapter()
-        other = CryptographyMLDSAAdapter()
+        signer = MLDSAAdapter()
+        other = MLDSAAdapter()
         signer_key = signer.generate_keypair()
         other_key = other.generate_keypair()
         message = b"response"
@@ -122,7 +122,7 @@ class MLDSAAdapterTests(unittest.TestCase):
 
         self.assertFalse(signer.verify(other_key.public_key, message, signature))
         self.assertFalse(
-            CryptographyMLDSAAdapter(context=b"different-purpose").verify(
+            MLDSAAdapter(context=b"different-purpose").verify(
                 signer_key.public_key, message, signature
             )
         )

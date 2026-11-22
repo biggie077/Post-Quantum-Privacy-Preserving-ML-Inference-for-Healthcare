@@ -1,4 +1,4 @@
-"""Shared exception types for validation and future protocol adapters."""
+"""Exception hierarchy for the PPML healthcare library."""
 
 
 class PPMLHealthcareError(Exception):
@@ -6,15 +6,27 @@ class PPMLHealthcareError(Exception):
 
 
 class SchemaValidationError(PPMLHealthcareError, ValueError):
-    """Raised when untrusted data does not satisfy a typed schema."""
+    """Untrusted data or a parameter does not satisfy its schema."""
 
 
-class AdapterNotImplementedError(PPMLHealthcareError, NotImplementedError):
-    """Raised by interfaces that have no concrete implementation yet."""
+class BackendError(PPMLHealthcareError):
+    """The native MAYO/RISC Zero backend failed or returned invalid output."""
+
+
+class BackendUnavailableError(BackendError):
+    """The native backend executable cannot be found or started."""
 
 
 class ProtocolRejectedError(PPMLHealthcareError):
-    """Raised when a future protocol implementation rejects a message."""
+    """A protocol message failed validation, authentication or decryption."""
+
+
+class UntrustedEpochError(ProtocolRejectedError):
+    """A membership epoch is not signed by the expected registry authority."""
+
+
+class KeystoreError(PPMLHealthcareError):
+    """An exported key blob is malformed or the passphrase is wrong."""
 
 
 class RegistryError(PPMLHealthcareError):
@@ -22,12 +34,12 @@ class RegistryError(PPMLHealthcareError):
 
 
 class RegistryConflictError(RegistryError):
-    """Raised when an operation would silently replace registered state."""
+    """An operation would silently replace registered state."""
 
 
 class UnknownMemberError(RegistryError):
-    """Raised when revoking or rotating an unregistered hospital key."""
+    """Revoking or rotating a hospital that is not a member."""
 
 
 class ModelArtifactMismatchError(RegistryError):
-    """Raised when artifact bytes do not match a registered model digest."""
+    """Model artifact bytes do not match the registered digest."""

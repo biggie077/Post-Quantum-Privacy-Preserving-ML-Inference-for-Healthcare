@@ -1,9 +1,11 @@
 # Privacy-Preserving ML Inference for Healthcare
 
-A research prototype for a hospital client to submit encrypted feature data
-to an ML inference service, authenticate through a MAYO-based linkable
-ring-signature construction designed to hide which member signed, and receive
-an encrypted, authenticated prediction.
+A Python library (research prototype) for privacy-preserving ML inference
+between hospitals and a central server. A hospital submits encrypted feature
+data and authenticates anonymously with a MAYO-based linkable ring signature,
+proved in zero knowledge, and receives an encrypted, server-signed prediction.
+The server learns that *some* registered hospital sent the request, and can
+rate-limit repeat senders through a linkable tag, but not which hospital it is.
 
 > **Research prototype only. Use synthetic data. Do not process real patient
 > data or use this software for clinical decisions.** The LRS and complete
@@ -11,53 +13,62 @@ an encrypted, authenticated prediction.
 
 ## What the project does
 
-The prototype assembles a local request-to-response pipeline from separate
-schema, cryptography, membership, model, and protocol components. A hospital
-creates an encrypted request and generates a proof intended to show that some
-member of the current membership ring authorized it without disclosing the
-member. The service validates the request before opening its encrypted
-features, runs a deterministic toy model, and returns an encrypted prediction
-signed by the server.
+The library has three actors, each with a small public API (see
+[Python library API](#python-library-api)):
+
+- **Membership registry** (`MembershipRegistry`): admits hospitals and
+  publishes immutable epochs (the anonymous ring), each signed with the
+  registry's ML-DSA authority key.
+- **Hospital** (`HospitalClient`): encrypts features to the server and
+  attaches a zero-knowledge proof that one hidden ring member authorised the
+  request.
+- **Server** (`InferenceServer`): validates every request before decrypting
+  it, runs the registered model, and returns an encrypted, ML-DSA-signed
+  prediction.
 
 ```mermaid
 sequenceDiagram
+    participant R as Membership registry
     participant H as Hospital client
-    participant R as Membership and model registries
-    participant S as Inference service
+    participant S as Inference server
+    H->>R: Public member row (enrolment)
+    R->>H: Signed epoch (ring)
+    R->>S: Signed epoch (ring)
     H->>H: ML-KEM encapsulation, HKDF, AES-GCM encryption
-    H->>S: Encrypted request + MAYO-scoped LRS proof and link tag
-    S->>R: Check current epoch, ring, and model descriptor
-    S->>S: Check freshness, replay, proof, and link limit
-    S->>S: Decrypt features and run toy inference
+    H->>S: Encrypted request + MAYO LRS proof and link tag
+    S->>S: Check epoch, model, freshness, replay, proof, rate limit
+    S->>S: Decrypt features and run the model
     S->>H: Encrypted prediction + ML-DSA signature
     H->>H: Verify signature and context, then decrypt prediction
 ```
 
-The demo runs all components in one process with in-memory registries and
-synthetic data. There is no network/API service, production membership
-authority, persistent storage, or deployment configuration in this
-repository. After request validation, the inference service decrypts and sees
-the feature values. This is not homomorphic or multiparty encrypted inference.
+Every speed/security trade-off lives in one `SecurityProfile`, so a fast demo
+and real-world use differ only by the profile passed in. Messages have a
+transport-neutral wire format (`encode_*`/`decode_*`); the library itself does
+not include a network service. After validation the server decrypts and sees
+the feature values: this is not homomorphic or multiparty encrypted inference.
 
 ## Request and response flow
 
-1. The hospital client prepares a validated `SyntheticFeatures` value. It
-   performs a fresh ML-KEM encapsulation to the service, derives an
-   AES-256-GCM key with HKDF-SHA-256, and encrypts the canonical feature bytes.
+1. The hospital validates its features against the model's published
+   `FeatureSchema`, performs a fresh ML-KEM encapsulation to the server,
+   derives an AES-GCM key with HKDF-SHA-256, and encrypts the canonical
+   feature bytes.
 2. The MAYO LRS adapter authenticates the request core, which binds request
    metadata, the encrypted payload, model descriptor, membership epoch, and
    response-correlation value. It returns a proof receipt and an epoch-scoped
    link tag.
-3. The service validates request shape and size, current membership epoch,
-   model registration, freshness, replay status, LRS proof, and anonymous
-   rate limit before decapsulation and decryption.
-4. The inference processor rechecks the model artifact hash, decrypts the
-   features, and invokes the deterministic `toy-risk` model. Its score is only
-   a workflow demonstration and has no clinical meaning.
-5. The response builder encrypts the prediction with the request key and
-   signs the response context with ML-DSA. The hospital checks the signature
-   and pending request context, decrypts the result, and consumes its pending
-   state.
+3. The server validates request shape and size, the membership epoch (only
+   registry-signed epochs are accepted), model registration, freshness,
+   replay status, LRS proof, and anonymous rate limit before decapsulation
+   and decryption.
+4. The server rechecks the model artifact hash, decrypts the features,
+   validates them against the model's schema, and calls the registered
+   predictor. The bundled `toy-risk` model is a workflow demonstration with
+   no clinical meaning.
+5. The server encrypts the prediction with the request key and signs the
+   response with ML-DSA. The hospital checks the signature and pending request
+   context, decrypts the result, and only then consumes its pending state.
 
 Replay prevention and linkability rate limiting are separate: request IDs and
 freshness protect against replays, while LRS tags allow repeated requests to
@@ -106,7 +117,7 @@ Further reductions inside the guest:
   MAYO's own software SHAKE256 stays at one block.
 - Byte fields are decoded as single byte strings, not one value per byte.
 
-The MAYO parameter set is chosen by `lrs_security_bits` in the config file and
+The MAYO parameter set is chosen by `lrs_bits` in the profile and
 detected from the key size by the guest. Measured on an 8-thread laptop (WSL,
 9 GB), which proves roughly 2,500 cycles per second:
 
@@ -132,20 +143,23 @@ The Python boundary is in
 
 ## Implemented components
 
-- **Schemas and serialization:** validated request/response models and
-  deterministic JSON serialization.
-- **Cryptography:** provider-backed ML-KEM and ML-DSA, HKDF-SHA-256,
-  AES-256-GCM, and the MAYO LRS adapter.
-- **Membership and models:** in-memory epoch snapshots and model descriptors
-  tied to artifact SHA-256 hashes. These registries are process-local.
-- **Protocol:** hospital request builder, ordered pre-decryption validator,
-  replay store, linkability limiter, inference processor, and response
-  builder/handler.
-- **Demo:** a synthetic local round trip using a temporary model artifact.
-- **Tests:** unit and integration coverage for schemas, adapters, registries,
-  request validation, inference/response flow, and fail-closed native-backend
-  behavior. Protocol flow tests use a test-only LRS stub at the test boundary;
-  it is not available through runtime configuration or the adapter factory.
+- **Public API** (`ppml_healthcare`): `SecurityProfile`, `MembershipRegistry`,
+  `HospitalClient`, `InferenceServer`, key generation and passphrase export,
+  wire encoding, and backend diagnostics.
+- **Cryptography** (`crypto/`): ML-KEM, ML-DSA, AES-GCM and HKDF adapters over
+  `cryptography`; a scrypt + AES-GCM keystore; the MAYO LRS adapter.
+- **Protocol internals** (`protocol/`): canonical message encodings, the
+  ordered pre-decryption validator, replay store, and linkability limiter.
+- **Models** (`models/`): artifact-pinned model catalogue with per-model
+  feature schemas and pluggable predictors; the toy demo model.
+- **Native backend** (`native/msz_lrs`): Rust host and RISC Zero guest.
+- **Demo** (`demo.py` in the repository root): the full registry -> hospital
+  -> server workflow, using only the public API and printing every step.
+- **Diagnostics CLI** (`ppml-healthcare`, `app.py`): `info` and `estimate`.
+- **Tests:** unit and integration tests for every actor, the wire format,
+  keystore, profile loading and the MAYO adapter boundary. Workflow tests use
+  a test-only LRS stub (`tests/support/lrs_stub.py`) passed through the
+  public `lrs=` parameter.
 
 ## Requirements and how they are fulfilled
 
@@ -157,27 +171,27 @@ requirement is not complete.
 
 | ID | Requirement | Implementation and status |
 | --- | --- | --- |
-| FR-01 | Server ML-KEM and ML-DSA keys | Provider-backed key generation is implemented. The demo creates ephemeral keys; secure persistence and managed key loading/rotation are not provided. **Partial.** |
-| FR-02 | Hospital registration and membership epochs | The in-memory registry supports add, revoke, rotate, immutable snapshots, and latest-epoch policy. There is no production enrollment authority or persistent registry. **Partial.** |
+| FR-01 | Server ML-KEM and ML-DSA keys | `generate_server_keys`, with passphrase-encrypted `export_server_keys`/`import_server_keys`. Managed key rotation is not provided. **Implemented in prototype.** |
+| FR-02 | Hospital registration and membership epochs | `MembershipRegistry` enrols, revokes and rotates members, publishes ML-DSA-signed immutable epochs, and can persist through a `RegistryStore` (file store included). Hospitals and the server accept only epochs that pass `verify_epoch`. Identity vetting of enrolling hospitals is the operator's job. **Implemented in prototype.** |
 | FR-03 | Model ID, version, and artifact hash | The model registry checks the artifact SHA-256 against its descriptor before registration and inference. **Implemented in prototype.** |
 | FR-04 | Fresh ML-KEM encapsulation per request | The request builder encapsulates a new shared secret for every request. **Implemented.** |
 | FR-05 | KDF-derived key with canonical context | HKDF-SHA-256 derives the request key from the KEM secret and request context. **Implemented.** |
 | FR-06 | AES-256-GCM feature encryption | Features are canonically encoded and encrypted with request-specific AAD. **Implemented.** |
 | FR-07 | MAYO-based anonymous LRS request authentication | The Python adapter, Rust host, and RISC Zero guest implement the MAYO proof relation (MAYO-1/2/3/5) and linking tag. The native backend builds and runs under WSL/Linux. The demo completes end to end with a real, verified proof using insecure MAYO-TOY keys; real MAYO-3 proofs are CPU-bound (hours on a laptop), and the construction is unaudited. **Implemented; MAYO-3 end-to-end run and security validation outstanding.** |
-| FR-08 | Epoch, freshness, replay, and rate-limit checks | The validator enforces latest epoch and freshness; process-local stores enforce replay and LRS link limits. **Implemented for one process; shared deployment state outstanding.** |
+| FR-08 | Epoch, freshness, replay, and rate-limit checks | The validator enforces the epoch policy (`LatestEpochOnly` or `RecentEpochs`) and freshness; replay and rate-limit stores are pluggable, with process-local defaults. **Implemented; shared multi-worker stores are the deployer's choice.** |
 | FR-09 | Reject invalid requests before decryption/inference | Ordered validation checks format, registry context, freshness, replay, proof, and limits before KEM decapsulation. Negative-path tests cover this ordering. **Implemented in prototype.** |
-| FR-10 | Validate decrypted features | The feature parser checks the expected schema, types, finite values, and ranges before inference. **Implemented.** |
+| FR-10 | Validate decrypted features | Each model has a `FeatureSchema`; both sides check names, types, finite values and ranges, and the server also requires canonical encoding. **Implemented.** |
 | FR-11 | Encrypt prediction with request key | The response uses the pending request key, a fresh nonce, and response-specific AAD. **Implemented.** |
 | FR-12 | ML-DSA response authentication | The server signs the response's canonical critical fields; the client verifies the signature. **Implemented.** |
 | FR-13 | Verify response association | A request-bound correlation token is checked against local pending state and authenticated by the server signature. This is not a separate zero-knowledge response-association proof. **Partial.** |
-| FR-14 | Add, revoke, and rotate membership through epochs | Registry operations publish a new immutable epoch. **Implemented in the in-memory prototype.** |
+| FR-14 | Add, revoke, and rotate membership through epochs | Each registry operation publishes a new signed epoch. **Implemented.** |
 | FR-15 | Privacy-safe structured audit logs | The project has no structured audit logging subsystem. **Not implemented.** |
 | FR-16 | Make dependencies and experimental cryptography explicit | Dependencies are pinned in project manifests, and the README and startup output identify the research backend and limitations. **Implemented for the current prototype.** |
 
 The main non-functional requirements are handled as follows:
 
 - **Cryptography and serialization:** Standard primitives use the
-  `cryptography` provider, `sha3`, `pq-mayo`, and RISC Zero libraries; versions
+  `cryptography` provider, `pq-mayo` (vendored and patched), and RISC Zero; versions
   are recorded in `pyproject.toml` and the Rust manifests/lockfile. Schemas,
   canonical JSON, and a fixed-order binary LRS request core bind protocol
   fields. The MAYO and proof-system combination still needs independent
@@ -187,8 +201,9 @@ The main non-functional requirements are handled as follows:
   executable is missing or verification fails. In-memory replay claims and
   link-limit updates are synchronized within one process; a multi-worker
   deployment needs shared atomic storage.
-- **Secrets and privacy:** The demo generates ephemeral keys and the code does
-  not configure key-file permissions or persistent secret storage. Logs and
+- **Secrets and privacy:** Secret keys can be exported only as scrypt +
+  AES-256-GCM passphrase blobs bound to their purpose; file permissions and
+  secret management remain the deployer's responsibility. Logs and
   telemetry are not a complete operational subsystem. Use synthetic inputs;
   after decryption the inference service sees the submitted feature values.
 - **Testing and execution:** `pytest` covers unit and protocol flow behavior;
@@ -203,12 +218,13 @@ backend under `native/msz_lrs` must be built separately; it has been built and
 run under WSL (Ubuntu) but not natively on Windows. When the executable is
 absent, the application fails closed rather than selecting another LRS
 implementation. The shipped configuration produces real proofs but uses the
-insecure MAYO-TOY key size for speed. Use `lrs_security_bits = 192` and a
+insecure MAYO-TOY key size for speed. Use `SecurityProfile.real()` and a
 `production` native build before claiming any security.
 
-The default membership and model stores, replay state, rate-limit history,
-and pending hospital request keys are in memory and lost when the process
-ends. The client submits de-identified feature fields, but de-identification
+By default the replay state, rate-limit history, model catalogue and pending
+hospital request keys are in memory and lost when the process ends; the
+registry can persist through a `RegistryStore`, and all keys can be exported
+encrypted. The client submits de-identified feature fields, but de-identification
 does not guarantee anonymity. The service sees feature values after
 successful decryption. Network anonymity, traffic-analysis resistance,
 persistent operational storage, clinical validation, and encrypted inference
@@ -219,24 +235,55 @@ production-ready, or fully post-quantum-secure. Use only synthetic examples.
 
 ## Python library API
 
-The package can be installed as a Python library. Stable high-level orchestration
-is currently the synthetic `run_demo(settings)` example; the protocol components
-are also importable from `ppml_healthcare` for applications that provide their
-own registries and key lifecycle:
+Install the package (see [Development](#development)) and import
+`ppml_healthcare`. Every function takes a `SecurityProfile`, so switching
+between demo and real-world settings is a one-line change:
 
 ```python
-from ppml_healthcare import (
-    HospitalRequestBuilder, HospitalResponseHandler, InMemoryPendingRequestStore,
-    OrderedRequestValidator, RequestInferenceProcessor, ServerResponseBuilder,
-    Settings, load_settings, run_demo,
-)
+import ppml_healthcare as ppml
+
+profile = ppml.SecurityProfile.demo()   # or .real(), or ppml.load_profile()
+
+# Membership registry (trusted authority)
+authority = ppml.generate_authority_keys(profile)
+registry = ppml.MembershipRegistry(profile, authority)
+
+# Hospitals create credentials; only the public member row is shared
+mine = ppml.generate_hospital_credentials(profile)
+registry.enroll_hospital(mine.member_row)
+registry.enroll_hospital(ppml.generate_hospital_credentials(profile).member_row)
+epoch = registry.current_epoch()          # signed; distribute to everyone
+
+# Server
+server = ppml.InferenceServer(profile, ppml.generate_server_keys(profile),
+                              authority.public_key)
+server.update_epoch(epoch)
+model = server.register_model("toy-risk", "1.0", "model.bin",
+                              ppml.toy_risk_predictor, ppml.TOY_RISK_SCHEMA)
+
+# Hospital request -> server -> hospital
+client = ppml.HospitalClient(profile, mine, server.public_keys,
+                             authority.public_key, epoch)
+request = client.prepare_request(
+    {"age_years": 42, "systolic_bp": 120, "diastolic_bp": 80, "bmi": 24.5}, model)
+response = server.handle_request(request)   # use encode_*/decode_* across a network
+prediction = client.handle_response(response)
 ```
 
-These classes are low-level building blocks and require explicit cryptographic
-adapters, membership/model registries, and server keys. The included registries,
-replay/rate-limit stores, and pending request store are process-local and lose
-state on restart. Key provisioning and durable storage are the caller's
-responsibility. The demo is the only turnkey orchestrator at present.
+Public functions by actor:
+
+| Actor | Functions |
+| --- | --- |
+| Shared | `SecurityProfile(...)`, `.demo()`, `.real()`, `.with_overrides()`, `.describe()`, `load_profile()`, `check_backend()`, `estimate_proof_cost()`, `encode_*`/`decode_*` for requests, responses, epochs, the model catalogue and server public keys |
+| Registry | `generate_authority_keys()`, `export_authority_keys()`/`import_authority_keys()`, `MembershipRegistry(...)`, `.validate_member_row()`, `.enroll_hospital()`, `.revoke_hospital()`, `.rotate_hospital_key()`, `.current_epoch()`, `.get_epoch()`, `.list_members()`, `.ring_digest()`, `.export_state()`, `.import_state()`, `verify_epoch()`, `FileRegistryStore` |
+| Hospital | `generate_hospital_credentials()`, `export_credential()`/`import_credential()`, `HospitalClient(...)`, `.update_epoch()`, `.prepare_request()`, `.handle_response()`, `.my_link_tag()`, `.pending_requests()`, `.cancel_request()`, `.estimate_request_cost()` |
+| Server | `generate_server_keys()`, `export_server_keys()`/`import_server_keys()`, `InferenceServer(...)`, `.public_keys`, `.update_epoch()`, `.register_model()`, `.list_models()`, `.set_rate_limit()`, `.validate_request()`, `.handle_request()`, `.link_tag_usage()`, `.expire_state()`, `LatestEpochOnly`, `RecentEpochs` |
+
+Models are plain callables (`features -> number`) registered with a
+`FeatureSchema`; the server pins each model's artifact SHA-256. Replay and
+rate-limit stores, the pending-request store, the registry store and the LRS
+backend are all injectable for multi-worker or test deployments. Errors
+derive from `PPMLHealthcareError`.
 
 ## Development
 
@@ -269,24 +316,37 @@ The native build has not been verified on every platform. A successful Rust
 installation alone is insufficient if the platform linker or RISC Zero guest
 toolchain is missing.
 
-Then run the local synthetic demo:
+Then run the end-to-end demo from the repository root (on this project's
+machine, inside WSL Ubuntu, where the native prover is built):
 
-```powershell
-python -m ppml_healthcare.app demo
+```bash
+python demo.py
 ```
+
+It prints each step: registry setup, hospital enrolment, server setup and
+model registration, publishing keys and the signed epoch, the hospital's
+encrypted request with its zero-knowledge proof, server validation and
+inference, and the verified response. Two environment variables change the
+run: `DEMO_RING_SIZE` (hospitals in the ring, default 2) and `DEMO_REQUESTS`
+(default 1; use 2 to see that one hospital's requests link).
 
 The demo requires the built release executable at
 `native/msz_lrs/target/release/ppml-msz-lrs` (or the `.exe` name on Windows),
-or a path set in `lrs_executable` / `PPML_LRS_EXECUTABLE`. It exits without
-running the pipeline if the native backend cannot be found.
+or a path set in `native_executable` / `PPML_NATIVE_EXECUTABLE`. It exits
+without running the pipeline if the native backend cannot be found. Two
+diagnostics help: `python -m ppml_healthcare.app info` (profile and backend
+status) and `python -m ppml_healthcare.app estimate --ring-size 2` (proving
+cost). With the package installed they are also `ppml-healthcare info` and
+`ppml-healthcare estimate`.
 
 ### Configuration: demo vs real-world
 
-All speed- and security-relevant settings live in the base configuration file
-[`config/ppml.toml`](config/ppml.toml): key sizes in bits (ML-KEM, ML-DSA,
-AES-GCM, MAYO), proof mode, receipt kind, segment size, timeouts, request
-lifetime, rate limits and demo ring size. Every field lists its preferred
-`demo:` and `real:` value.
+All speed- and security-relevant settings are fields of `SecurityProfile`,
+and the base configuration file [`config/ppml.toml`](config/ppml.toml) uses
+the same names: key sizes in bits (ML-KEM, ML-DSA, AES-GCM, MAYO), proof
+mode, receipt kind, segment size, timeouts, request lifetime and rate limits.
+Every field lists its preferred `demo:` and `real:` value. The file's values
+equal `SecurityProfile.demo()`; the class defaults equal `.real()`.
 
 The shipped **demo** profile runs the same pipeline as real use. Every request
 gets a real RISC Zero proof, which the server verifies before decrypting
@@ -294,17 +354,16 @@ anything. Only the sizes differ:
 
 | Setting | Demo | Real world |
 | --- | --- | --- |
-| `lrs_security_bits` | 0 (MAYO-TOY, insecure) | 192 (MAYO-3) or 256 |
-| `lrs_proof_mode` | `prove` | `prove` |
-| `lrs_receipt_kind` | `composite` (one segment) | `succinct` |
-| `signature_security_bits` | 128 (ML-DSA-44) | 192 (ML-DSA-65) or 256 |
-| `kem_security_bits` | 192 (ML-KEM-768) | 192 or 256 |
-| `aead_key_bits` | 128 | 256 |
-| `request_ttl_seconds` | 600 | longer than proving time |
-| `lrs_sign_timeout_seconds` | 600 | 21600 |
-| `demo_request_count` | 1 (2 shows linkability) | 1 |
+| `lrs_bits` | 0 (MAYO-TOY, insecure) | 192 (MAYO-3) or 256 |
+| `proof_mode` | `prove` | `prove` |
+| `receipt_kind` | `composite` (one segment) | `succinct` |
+| `signature_bits` | 128 (ML-DSA-44) | 192 (ML-DSA-65) or 256 |
+| `kem_bits` | 192 (ML-KEM-768) | 192 or 256 |
+| `aead_bits` | 128 | 256 |
+| `request_ttl_s` | 600 | longer than proving time |
+| `prove_timeout_s` | 600 | 21600 |
 
-There is also a debugging-only `lrs_proof_mode = "dev"`. It runs the guest
+There is also a debugging-only `proof_mode = "dev"`. It runs the guest
 (so the relation is still checked) but returns an unproven placeholder
 receipt, so it gives no security. A verifier in `prove` mode rejects those
 receipts, and a native backend built with
@@ -315,12 +374,13 @@ config file (or `--config FILE` / `PPML_CONFIG=FILE`; `PPML_CONFIG=none`
 skips it), then `PPML_<FIELD_NAME>` environment variables. For example:
 
 ```powershell
-python -m ppml_healthcare.app demo --config my-real.toml
+PPML_CONFIG=my-real.toml python demo.py
 ```
 
-To see how much proving work a request needs without proving it, send the
-native executable an `estimate` operation with the same fields as `sign`. It
-runs the guest and reports segment and cycle counts.
+To see how much proving work a request needs without proving it, call
+`ppml.estimate_proof_cost(profile, ring_size)` or run the `estimate` command;
+it executes the guest once and reports cycles, segments and an approximate
+proving time.
 
 Configuration examples are in `.env.example`. The current package does not
 load secret keys from configuration. Never commit or log cryptographic secret

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol
 
 from cryptography.hazmat.primitives.asymmetric import mlkem
 
@@ -19,16 +18,6 @@ class KEMKeyPair:
 class Encapsulation:
     ciphertext: bytes
     shared_secret: bytes
-
-
-class KEMAdapter(Protocol):
-    """Provider contract for ML-KEM key generation and encapsulation."""
-
-    def generate_keypair(self) -> KEMKeyPair: ...
-
-    def encapsulate(self, public_key: bytes) -> Encapsulation: ...
-
-    def decapsulate(self, private_key: bytes, ciphertext: bytes) -> bytes: ...
 
 
 class MLKEMParameterSet(StrEnum):
@@ -46,7 +35,7 @@ _PUBLIC_KEY_TYPES = {
 }
 
 
-class CryptographyMLKEMAdapter:
+class MLKEMAdapter:
     """ML-KEM provider adapter.
 
     Private-key bytes are the provider's raw 64-byte seed serialization, not

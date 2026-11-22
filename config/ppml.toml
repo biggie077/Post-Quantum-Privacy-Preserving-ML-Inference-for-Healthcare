@@ -2,33 +2,27 @@
 # PPML Healthcare — base configuration
 # =============================================================================
 #
-# This file controls key sizes, the anonymous-authentication proof backend,
-# and protocol policy. It ships with the DEMO profile active. The demo runs
-# the same pipeline as real use, including a real RISC Zero zero-knowledge
-# proof that is generated and verified for every request. Only the sizes are
-# smaller: toy MAYO keys and a single small proof segment.
+# Every key below is a field of ppml_healthcare.SecurityProfile; section
+# names are just grouping. Load it with:
+#
+#     profile = ppml_healthcare.load_profile()           # this file + env vars
+#     profile = ppml_healthcare.SecurityProfile.demo()   # same values, in code
+#     profile = ppml_healthcare.SecurityProfile.real()   # real-world values
+#
+# The file ships with the DEMO profile. The demo runs the same pipeline as
+# real use, including a real RISC Zero zero-knowledge proof per request; only
+# sizes are smaller (toy MAYO keys and one small proof segment).
 #
 # Every field shows two preferred values:
 #   demo: ...   smallest settings for a fast proof-of-concept run
 #   real: ...   settings for real-world / industry work
 #
-# To switch to the real-world profile, set each field to its `real:` value.
-#
-# Precedence (later wins): built-in defaults (the real-world values)
-# < this file (or the file named by PPML_CONFIG / `demo --config FILE`;
+# Precedence (later wins): SecurityProfile defaults (the real-world values)
+# < this file (or the file named by PPML_CONFIG;
 #   PPML_CONFIG=none skips it)
-# < environment variables named PPML_<FIELD_NAME>, e.g.
-#   PPML_LRS_SECURITY_BITS=192 python -m ppml_healthcare.app demo
+# < environment variables PPML_<FIELD_NAME>, e.g. PPML_LRS_BITS=192
 #
 # Never put secrets or real patient data in this file.
-
-[general]
-# demo: "development"  | real: "development"  (this prototype has no production mode)
-environment = "development"
-# demo: "1.0"  | real: "1.0"
-protocol_version = "1.0"
-# demo: "INFO"  | real: "INFO" or "WARNING"
-log_level = "INFO"
 
 [key_sizes]
 # Security strength in bits for each primitive. Larger values mean bigger keys
@@ -37,39 +31,38 @@ log_level = "INFO"
 # ML-KEM (FIPS 203) request key exchange: 192 -> ML-KEM-768, 256 -> ML-KEM-1024.
 # The `cryptography` provider has no ML-KEM-512, so 192 is the smallest choice.
 # demo: 192  | real: 192 (or 256 for long-term confidentiality)
-kem_security_bits = 192
+kem_bits = 192
 
-# ML-DSA (FIPS 204) server response signatures:
+# ML-DSA (FIPS 204) signatures for server responses and registry epochs:
 #   128 -> ML-DSA-44, 192 -> ML-DSA-65, 256 -> ML-DSA-87.
 # demo: 128  | real: 192 (or 256)
-signature_security_bits = 128
+signature_bits = 128
 
 # AES-GCM key length for request and response encryption: 128 or 256.
 # demo: 128  | real: 256
-aead_key_bits = 128
+aead_bits = 128
 
 # MAYO signature that the anonymous LRS proof verifies inside the zkVM.
 # Proving time grows with the guest's cycle count. These numbers are for a
-# 2-member ring, measured on an 8-thread laptop at ~2,500 proved cycles/s:
+# 2-member ring on an 8-thread laptop (~2,600 proved cycles/s):
 #     0 -> MAYO-TOY  96-byte key,    0.16 M cycles, 1 segment  -> ~100 s real proof
 #   128 -> MAYO-2    4.4 KB key,     1.8 M cycles,  3 segments -> ~25 min
 #   192 -> MAYO-3    3.0 KB key,    11.3 M cycles, 14 segments -> ~2 h
 #   256 -> MAYO-5    5.6 KB key,    ~25 M cycles,  ~30 segments
 # MAYO-TOY runs the same MAYO algorithm with tiny dimensions (m=16, o=4, k=4,
-# v=4). It is deliberately INSECURE because signatures can be forged; it
-# exists only so a real proof finishes quickly in a demo.
+# v=4). It is deliberately INSECURE because signatures can be forged.
 # demo: 0  | real: 192 (or 256; 128 for NIST level 1)
-lrs_security_bits = 0
+lrs_bits = 0
 
 [lrs_proof]
 # How the anonymous-authentication proof is produced:
-#   "prove" -> generate and verify a real zero-knowledge proof (the real
-#              pipeline). Use this for the demo too.
+#   "prove" -> generate and verify a real zero-knowledge proof. Use it for the
+#              demo too.
 #   "dev"   -> debugging only: run the guest, which still checks the relation,
 #              but return an UNPROVEN placeholder receipt (no ZK proof, no
 #              security). Native builds with `--features production` reject it.
 # demo: "prove"  | real: "prove"
-lrs_proof_mode = "prove"
+proof_mode = "prove"
 
 # Receipt format:
 #   "composite" -> segment proofs as produced; fastest. One segment is ~257 KB.
@@ -77,58 +70,49 @@ lrs_proof_mode = "prove"
 #                  adds about a minute per segment on a CPU. Needed when the
 #                  proof spans many segments, to stay within max_request_bytes.
 # demo: "composite"  | real: "succinct"
-lrs_receipt_kind = "composite"
+receipt_kind = "composite"
 
 # Maximum proof segment size as a power of two (14..22); 0 uses the RISC Zero
 # default of 20. Each segment has a large fixed cost, so splitting a small
 # guest into more segments is slower (toy: 2^16 -> 170 s, 2^17 -> 119 s,
 # one 2^18 segment -> 99 s).
 # demo: 0  | real: 0 (try 19 on hosts with less than 16 GB of RAM)
-lrs_segment_po2 = 0
+segment_po2 = 0
 
 # Timeout for one proof-generation subprocess, in seconds.
 # demo: 600  | real: 21600 (6 h for CPU-only MAYO-3 proving; less with a GPU)
-lrs_sign_timeout_seconds = 600
+prove_timeout_s = 600
 
 # Timeout for key generation and proof verification, in seconds.
 # demo: 60  | real: 900
-lrs_timeout_seconds = 60
+verify_timeout_s = 60
 
 # Native backend executable; "" uses native/msz_lrs/target/release/ppml-msz-lrs.
 # demo: ""  | real: absolute path to a binary built with --features production
-lrs_executable = ""
+native_executable = ""
 
 [protocol]
+# demo: "1.0"  | real: "1.0"
+protocol_version = "1.0"
+
 # Request lifetime: client expiry and server maximum age, in seconds.
 # Requests are timestamped BEFORE the proof is generated, so this must be
 # longer than the worst-case proving time.
 # demo: 600  | real: longer than proving time (e.g. 10800 for MAYO-3 on a CPU)
-request_ttl_seconds = 600
+request_ttl_s = 600
 
 # Allowed difference between client and server clocks, in seconds.
 # demo: 30  | real: 30
-clock_skew_seconds = 30
+clock_skew_s = 30
 
 # Maximum encoded request and response size, in bytes.
 # demo: 1048576  | real: 1048576 (a succinct proof is ~350 KB once encoded)
 max_request_bytes = 1048576
 max_response_bytes = 1048576
 
-# Anonymous rate limit: requests that share one LRS link tag allowed per window.
+# Anonymous rate limit: requests sharing one LRS link tag allowed per window.
 # demo: 60  | real: set from service capacity, e.g. 60
 rate_limit_requests = 60
 # demo: 60  | real: 60
-rate_limit_window_seconds = 60
+rate_limit_window_s = 60
 
-[demo]
-# Number of hospitals in the demo membership ring (the real hospital plus
-# decoys). Larger rings give stronger anonymity but add a little proving work.
-# demo: 2  | real: as many enrolled hospitals as possible (2..32)
-demo_ring_size = 2
-
-# Requests the same hospital sends in the demo. With 2 or more, the output
-# shows that the requests share one link tag (linkable for rate limiting).
-# Each request needs its own proof, so every extra request adds a full
-# proving time (~100 s with MAYO-TOY on a CPU laptop).
-# demo: 1 (set 2 to see linkability)  | real: 1
-demo_request_count = 1
