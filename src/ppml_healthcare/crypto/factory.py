@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from ppml_healthcare.config import Settings
 from ppml_healthcare.crypto.mayo_zk_lrs import MayoScopedZKLRSAdapter
 from ppml_healthcare.errors import AdapterNotImplementedError
 
 
-def create_lrs_adapter() -> MayoScopedZKLRSAdapter:
+def create_lrs_adapter(settings: Settings | None = None) -> MayoScopedZKLRSAdapter:
     """Create the real adapter, failing closed when its native backend is absent."""
     try:
-        return MayoScopedZKLRSAdapter()
+        if settings is None:
+            return MayoScopedZKLRSAdapter()
+        return MayoScopedZKLRSAdapter.from_settings(settings)
     except FileNotFoundError as exc:
         raise AdapterNotImplementedError(
             "MAYO LRS backend is unavailable: build native/msz_lrs before secure operation"

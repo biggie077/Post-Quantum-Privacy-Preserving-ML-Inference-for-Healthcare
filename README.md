@@ -84,6 +84,45 @@ independent cryptographic review. The implementation uses the Rust `pq-mayo`
 crate at 0.6.0 and RISC Zero 3.0.6, not the official MAYO-C implementation.
 Official MAYO KAT comparison and a formal security analysis remain outstanding.
 
+### Proving cost
+
+Verifying a MAYO-3 signature first expands the 2,986-byte compact public key
+into ~376 KB of `P1 || P2` matrices with AES-128-CTR. The zkVM has no AES
+accelerator, so doing that expansion inside the guest made up ~80% of the
+original 65 M-cycle (67-segment) proof. The guest now receives the signer's
+expanded matrices as a private witness and authenticates them with the
+accelerated SHA-256 circuit against a per-member digest. The verifier
+recomputes every member's digest natively and checks the journal's
+`expanded_keys_digest`, which is what keeps this sound. This uses a small
+patch to `pq-mayo` 0.6.0, vendored under `native/msz_lrs/vendor/pq-mayo`
+(`expand_p1_p2_limbs` and `verify_with_expanded_p1_p2`).
+
+Further reductions inside the guest:
+
+- The protocol hashes (ring digest, member commitment, link tag, request and
+  scope digests) use SHA-256, which runs on RISC Zero's accelerator, instead
+  of software SHAKE256.
+- MAYO signs a 32-byte SHA-256 digest of the LRS authentication message, so
+  MAYO's own software SHAKE256 stays at one block.
+- Byte fields are decoded as single byte strings, not one value per byte.
+
+The MAYO parameter set is chosen by `lrs_security_bits` in the config file and
+detected from the key size by the guest. Measured on an 8-thread laptop (WSL,
+9 GB), which proves roughly 2,500 cycles per second:
+
+| Parameter set (bits) | Public key | Guest cycles | Segments | Real proof |
+| --- | --- | --- | --- | --- |
+| MAYO-TOY (0, insecure) | 96 B | 0.16 M | 1 (2^18) | ~100 s, 257 KB composite receipt |
+| MAYO-2 (128) | 4.4 KB | 1.8 M | 3 | ~25 min |
+| MAYO-3 (192) | 3.0 KB | 11.3 M | 14 | ~2 h |
+
+**MAYO-TOY** is a parameter set added to the vendored crate. It uses the
+unchanged MAYO algorithm with tiny dimensions (m = 16, o = 4, k = 4, v = 4)
+and an irreducible field polynomial z^16 + 8z^3 + z^2 + 1. Its signatures
+are forgeable, so it exists only so that a *real* zero-knowledge proof
+finishes quickly in a demo. About 40% of its remaining cost is MAYO's two
+software Keccak permutations.
+
 The LRS equations and encodings are implemented in
 [`native/msz_lrs/core/src/lib.rs`](native/msz_lrs/core/src/lib.rs); the guest
 checks the proof relation in
@@ -124,7 +163,7 @@ requirement is not complete.
 | FR-04 | Fresh ML-KEM encapsulation per request | The request builder encapsulates a new shared secret for every request. **Implemented.** |
 | FR-05 | KDF-derived key with canonical context | HKDF-SHA-256 derives the request key from the KEM secret and request context. **Implemented.** |
 | FR-06 | AES-256-GCM feature encryption | Features are canonically encoded and encrypted with request-specific AAD. **Implemented.** |
-| FR-07 | MAYO-based anonymous LRS request authentication | The Python adapter, Rust host, and RISC Zero guest implement the MAYO-3 proof relation and linking tag. The executable is a separate build and has not been successfully built on this Windows host; the construction is also unaudited. **Source implemented; operational and security validation outstanding.** |
+| FR-07 | MAYO-based anonymous LRS request authentication | The Python adapter, Rust host, and RISC Zero guest implement the MAYO proof relation (MAYO-1/2/3/5) and linking tag. The native backend builds and runs under WSL/Linux. The demo completes end to end with a real, verified proof using insecure MAYO-TOY keys; real MAYO-3 proofs are CPU-bound (hours on a laptop), and the construction is unaudited. **Implemented; MAYO-3 end-to-end run and security validation outstanding.** |
 | FR-08 | Epoch, freshness, replay, and rate-limit checks | The validator enforces latest epoch and freshness; process-local stores enforce replay and LRS link limits. **Implemented for one process; shared deployment state outstanding.** |
 | FR-09 | Reject invalid requests before decryption/inference | Ordered validation checks format, registry context, freshness, replay, proof, and limits before KEM decapsulation. Negative-path tests cover this ordering. **Implemented in prototype.** |
 | FR-10 | Validate decrypted features | The feature parser checks the expected schema, types, finite values, and ranges before inference. **Implemented.** |
@@ -154,16 +193,18 @@ The main non-functional requirements are handled as follows:
   after decryption the inference service sees the submitted feature values.
 - **Testing and execution:** `pytest` covers unit and protocol flow behavior;
   test-only LRS stubbing exercises application integration without selecting a
-  second runtime adapter. A full native proof-backed demo requires building
-  the RISC Zero executable and remains unverified on this host.
+  second runtime adapter. The native demo runs end to end with a real
+  proof using MAYO-TOY keys; MAYO-3 proofs take hours on a CPU.
 
 ## Current status and limits
 
 The Python integration and protocol flow are implemented. The native Rust
-source is present under `native/msz_lrs`, but the native executable must be
-built separately before the demo can complete. This Windows host has not been
-validated for the RISC Zero native toolchain. When the executable is absent,
-the application fails closed rather than selecting another LRS implementation.
+backend under `native/msz_lrs` must be built separately; it has been built and
+run under WSL (Ubuntu) but not natively on Windows. When the executable is
+absent, the application fails closed rather than selecting another LRS
+implementation. The shipped configuration produces real proofs but uses the
+insecure MAYO-TOY key size for speed. Use `lrs_security_bits = 192` and a
+`production` native build before claiming any security.
 
 The default membership and model stores, replay state, rate-limit history,
 and pending hospital request keys are in memory and lost when the process
@@ -175,6 +216,27 @@ are outside the implemented scope.
 
 No component should be described as uncrackable, formally anonymous,
 production-ready, or fully post-quantum-secure. Use only synthetic examples.
+
+## Python library API
+
+The package can be installed as a Python library. Stable high-level orchestration
+is currently the synthetic `run_demo(settings)` example; the protocol components
+are also importable from `ppml_healthcare` for applications that provide their
+own registries and key lifecycle:
+
+```python
+from ppml_healthcare import (
+    HospitalRequestBuilder, HospitalResponseHandler, InMemoryPendingRequestStore,
+    OrderedRequestValidator, RequestInferenceProcessor, ServerResponseBuilder,
+    Settings, load_settings, run_demo,
+)
+```
+
+These classes are low-level building blocks and require explicit cryptographic
+adapters, membership/model registries, and server keys. The included registries,
+replay/rate-limit stores, and pending request store are process-local and lose
+state on restart. Key provisioning and durable storage are the caller's
+responsibility. The demo is the only turnkey orchestrator at present.
 
 ## Development
 
@@ -194,12 +256,18 @@ python -m pytest
 python -m ruff check .
 ```
 
-The native LRS requires Rust/Cargo and the RISC Zero guest toolchain. Build it
-on a supported host/toolchain with:
+The native LRS requires Rust/Cargo, the RISC Zero guest toolchain, and a native
+C/C++ linker. On Windows, install Visual Studio Build Tools with the **Desktop
+development with C++** workload, then run the build from a Developer PowerShell
+or a shell where `link.exe` is on `PATH`. Build with:
 
 ```sh
 cargo build --release --manifest-path native/msz_lrs/Cargo.toml
 ```
+
+The native build has not been verified on every platform. A successful Rust
+installation alone is insufficient if the platform linker or RISC Zero guest
+toolchain is missing.
 
 Then run the local synthetic demo:
 
@@ -209,8 +277,50 @@ python -m ppml_healthcare.app demo
 
 The demo requires the built release executable at
 `native/msz_lrs/target/release/ppml-msz-lrs` (or the `.exe` name on Windows),
-or a path set in `PPML_MSZ_LRS_EXECUTABLE`. It exits without running the
-pipeline if the native backend cannot be found.
+or a path set in `lrs_executable` / `PPML_LRS_EXECUTABLE`. It exits without
+running the pipeline if the native backend cannot be found.
+
+### Configuration: demo vs real-world
+
+All speed- and security-relevant settings live in the base configuration file
+[`config/ppml.toml`](config/ppml.toml): key sizes in bits (ML-KEM, ML-DSA,
+AES-GCM, MAYO), proof mode, receipt kind, segment size, timeouts, request
+lifetime, rate limits and demo ring size. Every field lists its preferred
+`demo:` and `real:` value.
+
+The shipped **demo** profile runs the same pipeline as real use. Every request
+gets a real RISC Zero proof, which the server verifies before decrypting
+anything. Only the sizes differ:
+
+| Setting | Demo | Real world |
+| --- | --- | --- |
+| `lrs_security_bits` | 0 (MAYO-TOY, insecure) | 192 (MAYO-3) or 256 |
+| `lrs_proof_mode` | `prove` | `prove` |
+| `lrs_receipt_kind` | `composite` (one segment) | `succinct` |
+| `signature_security_bits` | 128 (ML-DSA-44) | 192 (ML-DSA-65) or 256 |
+| `kem_security_bits` | 192 (ML-KEM-768) | 192 or 256 |
+| `aead_key_bits` | 128 | 256 |
+| `request_ttl_seconds` | 600 | longer than proving time |
+| `lrs_sign_timeout_seconds` | 600 | 21600 |
+| `demo_request_count` | 1 (2 shows linkability) | 1 |
+
+There is also a debugging-only `lrs_proof_mode = "dev"`. It runs the guest
+(so the relation is still checked) but returns an unproven placeholder
+receipt, so it gives no security. A verifier in `prove` mode rejects those
+receipts, and a native backend built with
+`cargo build --release --features production` refuses dev mode entirely.
+
+Settings are layered: built-in defaults (the real-world values), then the
+config file (or `--config FILE` / `PPML_CONFIG=FILE`; `PPML_CONFIG=none`
+skips it), then `PPML_<FIELD_NAME>` environment variables. For example:
+
+```powershell
+python -m ppml_healthcare.app demo --config my-real.toml
+```
+
+To see how much proving work a request needs without proving it, send the
+native executable an `estimate` operation with the same fields as `sign`. It
+runs the guest and reports segment and cycle counts.
 
 Configuration examples are in `.env.example`. The current package does not
 load secret keys from configuration. Never commit or log cryptographic secret

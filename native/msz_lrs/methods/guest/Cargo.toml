@@ -4,7 +4,11 @@ version = "0.1.0"
 edition = "2024"
 [workspace]
 [dependencies]
+bincode = "1.3"
 msz-lrs-core = { path = "../../core" }
 pq-mayo = { version = "=0.6.0", default-features = false }
 risc0-zkvm = { version = "=3.0.6", default-features = false, features = ["std"] }
-signature = "3"
+
+# Project patch: verify with a witness-supplied P1||P2 expansion (see vendor/pq-mayo/src/lib.rs).
+[patch.crates-io]
+pq-mayo = { path = "../../vendor/pq-mayo" }

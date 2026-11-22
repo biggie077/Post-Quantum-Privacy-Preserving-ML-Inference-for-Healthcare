@@ -7,9 +7,11 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
+from ppml_healthcare.config import Settings
 from ppml_healthcare.crypto.lrs import LRSSignature
 
 
@@ -21,9 +23,37 @@ class MayoScopedZKLRSAdapter:
     link secret; only its enrolled row is public.
     """
 
-    protocol_id = b"ppml-healthcare/msz-lrs/v1"
+    protocol_id = b"ppml-healthcare/msz-lrs/v2"
 
-    def __init__(self, executable: str | os.PathLike[str] | None = None) -> None:
+    def __init__(
+        self,
+        executable: str | os.PathLike[str] | None = None,
+        *,
+        parameter_set: str = "MAYO-3",
+        proof_mode: str = "prove",
+        receipt_kind: str = "succinct",
+        segment_po2: int = 0,
+        sign_timeout_seconds: int = 21_600,
+        timeout_seconds: int = 900,
+    ) -> None:
+        if parameter_set not in {"MAYO-1", "MAYO-2", "MAYO-3", "MAYO-5", "MAYO-TOY"}:
+            raise ValueError("unsupported MAYO parameter set")
+        if proof_mode not in {"prove", "dev"}:
+            raise ValueError("proof_mode must be 'prove' or 'dev'")
+        if receipt_kind not in {"succinct", "composite"}:
+            raise ValueError("receipt_kind must be 'succinct' or 'composite'")
+        for name, value in (
+            ("sign_timeout_seconds", sign_timeout_seconds),
+            ("timeout_seconds", timeout_seconds),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ValueError(f"{name} must be a positive integer")
+        self.parameter_set = parameter_set
+        self.proof_mode = proof_mode
+        self._receipt_kind = receipt_kind
+        self._segment_po2 = segment_po2
+        self._sign_timeout = sign_timeout_seconds
+        self._timeout = timeout_seconds
         configured = executable or os.environ.get("PPML_MSZ_LRS_EXECUTABLE")
         if configured:
             self._executable = Path(configured).expanduser().resolve()
@@ -34,7 +64,31 @@ class MayoScopedZKLRSAdapter:
         if not self._executable.is_file():
             raise FileNotFoundError(f"MAYO LRS executable not found: {self._executable}")
 
+    @classmethod
+    def from_settings(cls, settings: Settings) -> MayoScopedZKLRSAdapter:
+        """Build the adapter from the validated configuration."""
+        return cls(
+            settings.lrs_executable or None,
+            parameter_set=settings.mayo_parameter_set,
+            proof_mode=settings.lrs_proof_mode,
+            receipt_kind=settings.lrs_receipt_kind,
+            segment_po2=settings.lrs_segment_po2,
+            sign_timeout_seconds=settings.lrs_sign_timeout_seconds,
+            timeout_seconds=settings.lrs_timeout_seconds,
+        )
+
+    def _timeout_seconds(self, operation: object) -> int:
+        """Per-operation subprocess timeout.
+
+        Proof generation (``sign``) can take hours on a CPU-only host in
+        ``prove`` mode, so it has its own budget; key generation and
+        verification keep a tight bound.
+        """
+        return self._sign_timeout if operation == "sign" else self._timeout
+
     def _call(self, request: dict[str, object]) -> dict[str, object]:
+        operation = request.get("op", "unknown")
+        timeout_seconds = self._timeout_seconds(operation)
         env = os.environ.copy()
         env.pop("RISC0_DEV_MODE", None)
         try:
@@ -43,15 +97,28 @@ class MayoScopedZKLRSAdapter:
                 input=json.dumps(request, separators=(",", ":")).encode("utf-8"),
                 capture_output=True,
                 check=False,
-                timeout=900,
+                timeout=timeout_seconds,
                 env=env,
             )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise RuntimeError("MAYO LRS backend invocation failed") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(
+                f"MAYO LRS backend operation {operation!r} timed out after "
+                f"{timeout_seconds} seconds"
+            ) from exc
+        except OSError as exc:
+            raise RuntimeError(
+                f"MAYO LRS backend operation {operation!r} could not start ({type(exc).__name__})"
+            ) from exc
         if result.returncode != 0:
-            # Native diagnostics are intentionally not echoed; they may contain
-            # machine paths or backend details that should not enter API logs.
-            raise RuntimeError("MAYO LRS backend rejected the operation")
+            # Bound and redact native diagnostics before exposing them to a caller.
+            detail = result.stderr.decode("utf-8", errors="replace").strip()
+            detail = re.sub(r"(?:[A-Za-z]:)?[/\\][^\s:]+", "<path>", detail)
+            detail = re.sub(r"\s+", " ", detail)[:400]
+            suffix = f": {detail}" if detail else ""
+            raise RuntimeError(
+                f"MAYO LRS backend operation {operation!r} exited "
+                f"with status {result.returncode}{suffix}"
+            )
         try:
             value = json.loads(result.stdout)
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -74,7 +141,7 @@ class MayoScopedZKLRSAdapter:
             raise RuntimeError(f"native LRS returned invalid {field}") from exc
 
     def generate_keypair(self) -> tuple[bytes, bytes]:
-        result = self._call({"op": "keygen"})
+        result = self._call({"op": "keygen", "parameter_set": self.parameter_set})
         return self._unb64(result.get("public_key"), "public_key"), self._unb64(
             result.get("secret_key"), "secret_key"
         )
@@ -111,7 +178,7 @@ class MayoScopedZKLRSAdapter:
         payload.extend(epoch.to_bytes(8, "big"))
         payload.extend(len(ring).to_bytes(4, "big"))
         payload.extend(b"".join(encoded_rows))
-        return hashlib.shake_256(payload).digest(32)
+        return hashlib.sha256(payload).digest()
 
     def sign(
         self,
@@ -135,6 +202,9 @@ class MayoScopedZKLRSAdapter:
                 "message": self._b64(message),
                 "scope": self._b64(scope),
                 "epoch": epoch,
+                "proof_mode": self.proof_mode,
+                "receipt_kind": self._receipt_kind,
+                **({"segment_po2": self._segment_po2} if self._segment_po2 else {}),
             }
         )
         link_tag = self._unb64(result.get("link_tag"), "link_tag")
@@ -181,6 +251,7 @@ class MayoScopedZKLRSAdapter:
                     "scope": self._b64(scope),
                     "epoch": epoch,
                     "link_tag": self._b64(signature.link_tag),
+                    "proof_mode": self.proof_mode,
                 }
             )
             return result.get("valid") is True

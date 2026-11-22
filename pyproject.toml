@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ppml-healthcare"
 version = "0.1.0"
-description = "Research prototype interfaces for privacy-preserving healthcare ML inference"
+description = "Synthetic-only PPML inference research prototype with a local demo and protocol library"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Proprietary research prototype" }

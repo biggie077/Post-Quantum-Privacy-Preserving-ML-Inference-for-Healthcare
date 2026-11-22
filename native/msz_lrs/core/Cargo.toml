@@ -7,4 +7,5 @@ edition = "2024"
 anyhow = "1"
 hex = "0.4"
 serde = { version = "1", features = ["derive"] }
-sha3 = "0.10"
+# Only the `sha` module is used: SHA-256, accelerated inside the zkVM guest.
+risc0-zkvm = { version = "=3.0.6", default-features = false }

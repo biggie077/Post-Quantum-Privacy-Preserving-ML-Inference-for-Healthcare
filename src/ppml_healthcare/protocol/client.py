@@ -240,7 +240,11 @@ class HospitalRequestBuilder:
             protocol_version=self._protocol_version,
             request_id=request_id,
         )
-        aes_key = self._kdf.derive_key(encapsulation.shared_secret, kdf_context, length=32)
+        aes_key = self._kdf.derive_key(
+            encapsulation.shared_secret,
+            kdf_context,
+            length=getattr(self._aead, "key_length", 32),
+        )
         aad = request_associated_data(
             protocol_version=self._protocol_version,
             epoch=self._epoch.epoch,

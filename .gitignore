@@ -9,3 +9,13 @@ dist/
 .coverage
 native/msz_lrs/target/
 
+
+# Local environment / secrets
+.env
+
+# pytest --basetemp run directories
+.pytest-*/
+
+# Superseded standalone LRS prototype and local planning notes
+msz_lrs_demo/
+implementation_plan.md

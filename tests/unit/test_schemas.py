@@ -129,3 +129,15 @@ class EnvelopeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_request_ttl_setting_is_loaded_and_validated() -> None:
+    import pytest
+
+    from ppml_healthcare.config import Settings, load_settings
+    from ppml_healthcare.errors import SchemaValidationError
+
+    assert Settings().request_ttl_seconds == 300
+    assert load_settings({"PPML_REQUEST_TTL_SECONDS": "7200"}).request_ttl_seconds == 7200
+    with pytest.raises(SchemaValidationError):
+        load_settings({"PPML_REQUEST_TTL_SECONDS": "0"})

@@ -7,15 +7,26 @@ edition = "2024"
 members = ["core", "methods"]
 resolver = "2"
 
+[features]
+# Build real deployments with `--features production`: it compiles RISC Zero
+# dev mode out entirely, so `proof_mode = "dev"` and fake receipts are
+# rejected no matter what the configuration says.
+production = ["risc0-zkvm/disable-dev-mode"]
+
 [dependencies]
 anyhow = "1"
 base64 = "0.22"
+bincode = "1.3"
 hex = "0.4"
 msz-lrs-core = { path = "core" }
 msz-lrs-methods = { path = "methods" }
 pq-mayo = { version = "=0.6.0", default-features = false }
-rand = "0.9"
-risc0-zkvm = { version = "=3.0.6", features = ["client", "prove", "disable-dev-mode"] }
+rand = "0.10"
+risc0-zkvm = { version = "=3.0.6", features = ["client", "prove"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 signature = "3"
+
+# Project patch: verify with a witness-supplied P1||P2 expansion (see vendor/pq-mayo/src/lib.rs).
+[patch.crates-io]
+pq-mayo = { path = "vendor/pq-mayo" }

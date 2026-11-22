@@ -93,7 +93,9 @@ class RequestInferenceProcessor:
                 protocol_version=request.protocol_version,
                 request_id=request.request_id,
             )
-            request_key = self._kdf.derive_key(shared_secret, kdf_context, length=32)
+            request_key = self._kdf.derive_key(
+                shared_secret, kdf_context, length=getattr(self._aead, "key_length", 32)
+            )
         except Exception as exc:
             raise ProtocolRejectedError("request key derivation failed") from exc
 

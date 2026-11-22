@@ -55,5 +55,62 @@ def test_ring_digest_uses_the_native_canonical_encoding() -> None:
     first = b"MSZMEM01" + (2).to_bytes(4, "big") + b"\x01\x02" + b"\x03" * 32
     second = b"MSZMEM01" + (1).to_bytes(4, "big") + b"\x04" + b"\x05" * 32
     assert MayoScopedZKLRSAdapter.ring_digest((first, second), 7).hex() == (
-        "0f7ff6d9ea86c1540449788529796a4b64730ee327c145b04754779b11ba43e8"
+        "614772d73c6554d24b334336b8c7eabb4ffd5325621349bdae42c637d17f6265"
     )
+
+
+def test_adapter_options_come_from_settings(tmp_path) -> None:
+    from ppml_healthcare.config import Settings
+
+    binary = tmp_path / "backend"
+    binary.write_bytes(b"stub")
+    settings = Settings(
+        lrs_executable=str(binary),
+        lrs_security_bits=128,
+        lrs_proof_mode="dev",
+        lrs_sign_timeout_seconds=42,
+        lrs_timeout_seconds=7,
+    )
+    adapter = MayoScopedZKLRSAdapter.from_settings(settings)
+    assert adapter.parameter_set == "MAYO-2"
+    assert adapter.proof_mode == "dev"
+    assert adapter._timeout_seconds("sign") == 42
+    assert adapter._timeout_seconds("verify") == 7
+
+
+def test_proof_mode_is_sent_to_sign_and_verify(monkeypatch, tmp_path) -> None:
+    binary = tmp_path / "backend"
+    binary.write_bytes(b"stub")
+    adapter = MayoScopedZKLRSAdapter(binary, proof_mode="dev", parameter_set="MAYO-2")
+    calls = []
+
+    def call(payload):
+        calls.append(payload)
+        tag = base64.b64encode(b"T" * 32).decode()
+        return {"proof": "cHJvb2Y=", "link_tag": tag, "valid": True}
+
+    monkeypatch.setattr(adapter, "_call", call)
+    rows = tuple(
+        b"MSZMEM01" + len(k).to_bytes(4, "big") + k + c * 32
+        for k, c in ((b"pk", b"C"), (b"qk", b"D"))
+    )
+    signature = adapter.sign(b"credential", rows, b"m", 1, b"s")
+    assert adapter.verify(rows, b"m", signature, 1, b"s")
+    assert calls[0]["proof_mode"] == "dev" and calls[1]["proof_mode"] == "dev"
+
+
+def test_toy_parameter_set_is_accepted(tmp_path) -> None:
+    binary = tmp_path / "backend"
+    binary.write_bytes(b"stub")
+    assert MayoScopedZKLRSAdapter(binary, parameter_set="MAYO-TOY").parameter_set == "MAYO-TOY"
+
+
+def test_invalid_adapter_options_are_rejected(tmp_path) -> None:
+    import pytest
+
+    binary = tmp_path / "backend"
+    binary.write_bytes(b"stub")
+    with pytest.raises(ValueError):
+        MayoScopedZKLRSAdapter(binary, proof_mode="fake")
+    with pytest.raises(ValueError):
+        MayoScopedZKLRSAdapter(binary, sign_timeout_seconds=0)
