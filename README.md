@@ -177,6 +177,14 @@ The first build compiles RISC Zero and downloads its recursion circuits (about
 60 MB); it takes several minutes. The result is
 `native/msz_lrs/target/release/ppml-msz-lrs`.
 
+If the RISC Zero toolchain cannot be installed (for example `rzup` needs
+glibc 2.30+, so it fails on CentOS 7), build with the prebuilt guest instead;
+see `native/msz_lrs/prebuilt/README.md`:
+
+```bash
+PPML_PREBUILT_GUEST=$PWD/native/msz_lrs/prebuilt/msz-lrs-guest.bin   cargo build --release --manifest-path native/msz_lrs/Cargo.toml
+```
+
 For real deployments build the **production** flavour, which removes the
 debugging-only "dev" proof mode from the binary entirely:
 
