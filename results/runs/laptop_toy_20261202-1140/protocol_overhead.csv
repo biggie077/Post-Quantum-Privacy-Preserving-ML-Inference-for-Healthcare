@@ -1,0 +1,15 @@
+profile,actor,step,mean_ms,sd_ms
+"192-bit (ML-KEM-768, ML-DSA-65, AES-256-GCM)",hospital,verify signed epoch,0.3642,0.0401
+"192-bit (ML-KEM-768, ML-DSA-65, AES-256-GCM)",hospital,encrypt request (KEM+HKDF+AES-GCM),0.2715,0.0534
+"192-bit (ML-KEM-768, ML-DSA-65, AES-256-GCM)",server,"validate request (format, epoch, freshness, replay, rate limit)",0.1796,0.0491
+"192-bit (ML-KEM-768, ML-DSA-65, AES-256-GCM)",server,full handling (validate + decrypt + infer + sign response),2.8991,1.2979
+"192-bit (ML-KEM-768, ML-DSA-65, AES-256-GCM)",hospital,verify + decrypt response,0.4824,0.1075
+"192-bit (ML-KEM-768, ML-DSA-65, AES-256-GCM)",server,model inference only,0.0008,0.0001
+"192-bit (ML-KEM-768, ML-DSA-65, AES-256-GCM)",registry,enrol member + sign new epoch,1.4424,0.5565
+"256-bit (ML-KEM-1024, ML-DSA-87, AES-256-GCM)",hospital,verify signed epoch,0.5184,0.0849
+"256-bit (ML-KEM-1024, ML-DSA-87, AES-256-GCM)",hospital,encrypt request (KEM+HKDF+AES-GCM),0.3519,0.0978
+"256-bit (ML-KEM-1024, ML-DSA-87, AES-256-GCM)",server,"validate request (format, epoch, freshness, replay, rate limit)",0.2288,0.0925
+"256-bit (ML-KEM-1024, ML-DSA-87, AES-256-GCM)",server,full handling (validate + decrypt + infer + sign response),4.8893,2.3723
+"256-bit (ML-KEM-1024, ML-DSA-87, AES-256-GCM)",hospital,verify + decrypt response,0.9513,0.2995
+"256-bit (ML-KEM-1024, ML-DSA-87, AES-256-GCM)",server,model inference only,0.0011,0.0016
+"256-bit (ML-KEM-1024, ML-DSA-87, AES-256-GCM)",registry,enrol member + sign new epoch,2.7045,1.3735

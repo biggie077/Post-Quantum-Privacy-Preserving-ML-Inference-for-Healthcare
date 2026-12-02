@@ -1,0 +1,48 @@
+Intel(R) Core(TM) i7-8550U CPU @ 1.80GHz; Linux 6.18.58.1-microsoft-standard-WSL2; Python 3.14.4
+wrote /mnt/f/Post-Quantum-Project-Sem-7/results/runs/laptop_toy_20261202-1140/primitives.csv (21 rows)
+wrote /mnt/f/Post-Quantum-Project-Sem-7/results/runs/laptop_toy_20261202-1140/protocol_overhead.csv (14 rows)
+wrote /mnt/f/Post-Quantum-Project-Sem-7/results/runs/laptop_toy_20261202-1140/message_sizes.csv (14 rows)
+{'parameter_set': 'MAYO-TOY', 'ring_size': 2, 'user_cycles': 164520, 'padded_cycles': 262144, 'segments': 1, 'execute_s': 0.086}
+{'parameter_set': 'MAYO-TOY', 'ring_size': 4, 'user_cycles': 172086, 'padded_cycles': 262144, 'segments': 1, 'execute_s': 0.088}
+{'parameter_set': 'MAYO-TOY', 'ring_size': 8, 'user_cycles': 186930, 'padded_cycles': 262144, 'segments': 1, 'execute_s': 0.097}
+{'parameter_set': 'MAYO-TOY', 'ring_size': 16, 'user_cycles': 218480, 'padded_cycles': 524288, 'segments': 1, 'execute_s': 0.088}
+{'parameter_set': 'MAYO-TOY', 'ring_size': 32, 'user_cycles': 287183, 'padded_cycles': 524288, 'segments': 1, 'execute_s': 0.094}
+wrote /mnt/f/Post-Quantum-Project-Sem-7/results/runs/laptop_toy_20261202-1140/zk_cycles.csv (5 rows)
+wrote /mnt/f/Post-Quantum-Project-Sem-7/results/runs/laptop_toy_20261202-1140/mayo_keygen.csv (1 rows)
+{'attack': 'honest proof', 'expected': 'accept', 'observed': 'accept', 'pass': True}
+{'attack': 'request message changed (tampering)', 'expected': 'reject', 'observed': 'reject', 'pass': True}
+{'attack': 'different ring (ring substitution)', 'expected': 'reject', 'observed': 'reject', 'pass': True}
+{'attack': 'different epoch (rollback / move)', 'expected': 'reject', 'observed': 'reject', 'pass': True}
+{'attack': 'different scope (cross-context reuse)', 'expected': 'reject', 'observed': 'reject', 'pass': True}
+{'attack': "link tag swapped for another member's", 'expected': 'reject', 'observed': 'reject', 'pass': True}
+{'attack': 'one bit flipped in the receipt', 'expected': 'reject', 'observed': 'reject', 'pass': True}
+{'attack': 'truncated receipt', 'expected': 'reject', 'observed': 'reject', 'pass': True}
+{'attack': 'dev-mode (unproved) receipt sent to a prove-mode verifier', 'expected': 'reject', 'observed': 'reject', 'pass': True}
+{'attack': 'non-member signs for the ring (impersonation)', 'expected': 'reject', 'observed': 'reject', 'pass': True}
+{'attack': 'same member, same epoch: link tags equal (linkable)', 'expected': 'accept', 'observed': 'accept', 'pass': True}
+{'attack': 'same member, next epoch: link tags equal (should be unlinkable)', 'expected': 'reject', 'observed': 'reject', 'pass': True}
+{'attack': 'different members, same epoch: link tags equal', 'expected': 'reject', 'observed': 'reject', 'pass': True}
+wrote /mnt/f/Post-Quantum-Project-Sem-7/results/runs/laptop_toy_20261202-1140/zk_attacks.csv (13 rows)
+{'profile': 'MAYO-TOY/ML-KEM-768/ML-DSA-44/composite', 'ring_size': 4, 'actor': 'registry', 'step': 'generate authority keys', 'seconds': 0.1399}
+{'profile': 'MAYO-TOY/ML-KEM-768/ML-DSA-44/composite', 'ring_size': 4, 'actor': 'hospital', 'step': 'generate MAYO credential', 'seconds': 0.036}
+{'profile': 'MAYO-TOY/ML-KEM-768/ML-DSA-44/composite', 'ring_size': 4, 'actor': 'registry', 'step': 'sign epoch', 'seconds': 0.0}
+{'profile': 'MAYO-TOY/ML-KEM-768/ML-DSA-44/composite', 'ring_size': 4, 'actor': 'server', 'step': 'generate server keys', 'seconds': 0.0023}
+{'profile': 'MAYO-TOY/ML-KEM-768/ML-DSA-44/composite', 'ring_size': 4, 'actor': 'server', 'step': 'verify + install epoch', 'seconds': 0.0005}
+{'profile': 'MAYO-TOY/ML-KEM-768/ML-DSA-44/composite', 'ring_size': 4, 'actor': 'hospital', 'step': 'prepare request (encrypt + ZK proof)', 'seconds': 150.3226}
+{'profile': 'MAYO-TOY/ML-KEM-768/ML-DSA-44/composite', 'ring_size': 4, 'actor': 'server', 'step': 'handle request (validate + verify proof + infer + sign)', 'seconds': 0.1044}
+{'profile': 'MAYO-TOY/ML-KEM-768/ML-DSA-44/composite', 'ring_size': 4, 'actor': 'hospital', 'step': 'verify + decrypt response', 'seconds': 0.0005}
+wrote /mnt/f/Post-Quantum-Project-Sem-7/results/runs/laptop_toy_20261202-1140/e2e_latency.csv (9 rows)
+{'parameter_set': 'MAYO-TOY', 'ring_size': 2, 'receipt_kind': 'composite', 'segments': 1, 'user_cycles': 164520, 'padded_cycles': 262144, 'prove_s': 150.8, 'verify_ms': 94.6, 'proof_bytes': 257258, 'cycles_per_s': 1738}
+wrote /mnt/f/Post-Quantum-Project-Sem-7/results/runs/laptop_toy_20261202-1140/zk_proofs.csv (1 rows)
+{'parameter_set': 'MAYO-TOY', 'ring_size': 4, 'receipt_kind': 'composite', 'segments': 1, 'user_cycles': 172086, 'padded_cycles': 262144, 'prove_s': 146.2, 'verify_ms': 102.8, 'proof_bytes': 257258, 'cycles_per_s': 1794}
+wrote /mnt/f/Post-Quantum-Project-Sem-7/results/runs/laptop_toy_20261202-1140/zk_proofs.csv (2 rows)
+{'parameter_set': 'MAYO-TOY', 'ring_size': 8, 'receipt_kind': 'composite', 'segments': 1, 'user_cycles': 186930, 'padded_cycles': 262144, 'prove_s': 192.8, 'verify_ms': 121.9, 'proof_bytes': 257258, 'cycles_per_s': 1359}
+wrote /mnt/f/Post-Quantum-Project-Sem-7/results/runs/laptop_toy_20261202-1140/zk_proofs.csv (3 rows)
+{'parameter_set': 'MAYO-TOY', 'ring_size': 16, 'receipt_kind': 'composite', 'segments': 1, 'user_cycles': 218494, 'padded_cycles': 524288, 'prove_s': 462.0, 'verify_ms': 153.0, 'proof_bytes': 269482, 'cycles_per_s': 1135}
+wrote /mnt/f/Post-Quantum-Project-Sem-7/results/runs/laptop_toy_20261202-1140/zk_proofs.csv (4 rows)
+{'parameter_set': 'MAYO-TOY', 'ring_size': 32, 'receipt_kind': 'composite', 'segments': 1, 'user_cycles': 287169, 'padded_cycles': 524288, 'prove_s': 575.9, 'verify_ms': 207.2, 'proof_bytes': 269482, 'cycles_per_s': 910}
+wrote /mnt/f/Post-Quantum-Project-Sem-7/results/runs/laptop_toy_20261202-1140/zk_proofs.csv (5 rows)
+{'parameter_set': 'MAYO-TOY', 'ring_size': 2, 'receipt_kind': 'succinct', 'segments': 1, 'user_cycles': 164520, 'padded_cycles': 262144, 'prove_s': 401.7, 'verify_ms': 190.0, 'proof_bytes': 224522, 'cycles_per_s': 653}
+wrote /mnt/f/Post-Quantum-Project-Sem-7/results/runs/laptop_toy_20261202-1140/zk_proofs.csv (6 rows)
+{'parameter_set': 'MAYO-TOY', 'ring_size': 32, 'receipt_kind': 'succinct', 'segments': 1, 'user_cycles': 287155, 'padded_cycles': 524288, 'prove_s': 715.0, 'verify_ms': 186.6, 'proof_bytes': 224522, 'cycles_per_s': 733}
+wrote /mnt/f/Post-Quantum-Project-Sem-7/results/runs/laptop_toy_20261202-1140/zk_proofs.csv (7 rows)

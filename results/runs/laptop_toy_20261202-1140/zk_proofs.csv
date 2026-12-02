@@ -1,0 +1,8 @@
+parameter_set,ring_size,receipt_kind,segments,user_cycles,padded_cycles,prove_s,verify_ms,proof_bytes,cycles_per_s
+MAYO-TOY,2,composite,1,164520,262144,150.8,94.6,257258,1738
+MAYO-TOY,4,composite,1,172086,262144,146.2,102.8,257258,1794
+MAYO-TOY,8,composite,1,186930,262144,192.8,121.9,257258,1359
+MAYO-TOY,16,composite,1,218494,524288,462.0,153.0,269482,1135
+MAYO-TOY,32,composite,1,287169,524288,575.9,207.2,269482,910
+MAYO-TOY,2,succinct,1,164520,262144,401.7,190.0,224522,653
+MAYO-TOY,32,succinct,1,287155,524288,715.0,186.6,224522,733

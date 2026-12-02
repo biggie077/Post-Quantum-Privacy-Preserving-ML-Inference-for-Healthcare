@@ -1,0 +1,14 @@
+attack,expected,observed,pass
+honest proof,accept,accept,True
+request message changed (tampering),reject,reject,True
+different ring (ring substitution),reject,reject,True
+different epoch (rollback / move),reject,reject,True
+different scope (cross-context reuse),reject,reject,True
+link tag swapped for another member's,reject,reject,True
+one bit flipped in the receipt,reject,reject,True
+truncated receipt,reject,reject,True
+dev-mode (unproved) receipt sent to a prove-mode verifier,reject,reject,True
+non-member signs for the ring (impersonation),reject,reject,True
+"same member, same epoch: link tags equal (linkable)",accept,accept,True
+"same member, next epoch: link tags equal (should be unlinkable)",reject,reject,True
+"different members, same epoch: link tags equal",reject,reject,True

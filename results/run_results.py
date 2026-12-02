@@ -127,8 +127,10 @@ def run_info(args: argparse.Namespace, run_id: str) -> list[tuple[str, str]]:
         usable = os.cpu_count() or 0
     backend = capture([sys.executable, "-m", "ppml_healthcare.app", "info"])
     commit = capture(["git", "rev-parse", "--short", "HEAD"])
-    # Only code that affects measurements counts as "modified".
-    dirty = capture(["git", "status", "--porcelain", "--untracked-files=no", "--",
+    # Only code that affects measurements counts as "modified"; ignore line
+    # endings and file modes (a Windows checkout read from WSL differs in both).
+    dirty = capture(["git", "-c", "core.autocrlf=true", "-c", "core.filemode=false",
+                     "status", "--porcelain", "--untracked-files=no", "--",
                      "src", "native", "config", "results/scripts", "results/run_results.py"])
     return [
         ("run_id", run_id),

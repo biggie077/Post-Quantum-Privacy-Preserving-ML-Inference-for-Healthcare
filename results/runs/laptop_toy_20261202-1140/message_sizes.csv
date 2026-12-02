@@ -1,0 +1,15 @@
+profile,item,bytes
+"192-bit (ML-KEM-768, ML-DSA-65, AES-256-GCM)",plaintext features (JSON),63
+"192-bit (ML-KEM-768, ML-DSA-65, AES-256-GCM)",KEM ciphertext,1088
+"192-bit (ML-KEM-768, ML-DSA-65, AES-256-GCM)",encrypted features (nonce + ciphertext + tag),91
+"192-bit (ML-KEM-768, ML-DSA-65, AES-256-GCM)",request envelope excluding proof (JSON),2149
+"192-bit (ML-KEM-768, ML-DSA-65, AES-256-GCM)",response envelope (JSON),4909
+"192-bit (ML-KEM-768, ML-DSA-65, AES-256-GCM)","signed epoch with 2 members (JSON, excluding member rows)",4616
+"192-bit (ML-KEM-768, ML-DSA-65, AES-256-GCM)",server public keys (JSON),4324
+"256-bit (ML-KEM-1024, ML-DSA-87, AES-256-GCM)",plaintext features (JSON),63
+"256-bit (ML-KEM-1024, ML-DSA-87, AES-256-GCM)",KEM ciphertext,1568
+"256-bit (ML-KEM-1024, ML-DSA-87, AES-256-GCM)",encrypted features (nonce + ciphertext + tag),91
+"256-bit (ML-KEM-1024, ML-DSA-87, AES-256-GCM)",request envelope excluding proof (JSON),2789
+"256-bit (ML-KEM-1024, ML-DSA-87, AES-256-GCM)",response envelope (JSON),6669
+"256-bit (ML-KEM-1024, ML-DSA-87, AES-256-GCM)","signed epoch with 2 members (JSON, excluding member rows)",6376
+"256-bit (ML-KEM-1024, ML-DSA-87, AES-256-GCM)",server public keys (JSON),5689
