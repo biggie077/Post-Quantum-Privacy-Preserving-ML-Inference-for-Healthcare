@@ -5,6 +5,8 @@ This folder holds the evaluation of the library: measurements of the cryptograph
 ```
 results/
 ├── README.md        this file
+├── run_results.py   runs every measurement and saves one folder per run
+├── runs/            one folder per run_results.py run (any machine)
 ├── data/            CSV files: one per experiment, plus derived summaries
 ├── plots/           PNG figures generated from data/
 └── scripts/         the scripts that produce every CSV and figure
@@ -12,6 +14,7 @@ results/
 
 ## Contents
 
+- [Running all measurements](#running-all-measurements)
 - [Test machine](#test-machine)
 - [Measured and projected values](#measured-and-projected-values)
 - [Headline results](#headline-results)
@@ -19,6 +22,35 @@ results/
 - [Figures](#figures)
 - [Scripts and how to reproduce](#scripts-and-how-to-reproduce)
 - [Notes for using these results in a paper](#notes-for-using-these-results-in-a-paper)
+
+## Running all measurements
+
+`run_results.py` runs every measurement script and saves the whole run in its own folder, `results/runs/<name>_<config>_<date-time>/`. Run it from the repository root with the native prover built and `.venv` set up:
+
+```bash
+.venv/bin/python results/run_results.py --config toy  --name laptop        # MAYO-TOY only
+.venv/bin/python results/run_results.py --config real --name a100-server   # MAYO-1, 2, 3 and 5 (hours)
+```
+
+Each run folder contains:
+
+| File | Contents |
+| --- | --- |
+| `results.csv` | **Everything in one file.** Columns `run_id, machine, config, table` followed by the columns of every table; filter on `table`. It is rewritten after each step, so an interrupted run keeps what finished. |
+| `run_info` rows (inside `results.csv`) | Machine and CPU model, CPUs used, memory, OS, Python, git commit, native prover and guest image ID, and each step's status and duration |
+| `<table>.csv` | The same tables as separate files (`zk_proofs.csv`, `zk_cycles.csv`, `e2e_latency.csv`, ...), described under [Data files](#data-files) |
+| `run.log` | Full output of every step |
+
+The two configurations:
+
+| Step | `toy` | `real` |
+| --- | --- | --- |
+| `primitives`, `protocol_overhead`, `zk_attacks`, `security_matrix` | yes | yes |
+| `zk_cycles` | MAYO-TOY | all five sets |
+| `e2e_latency` | demo profile (MAYO-TOY, composite) | real-world profile (MAYO-3, succinct) |
+| `zk_proofs` | MAYO-TOY at rings 2–32, composite and succinct | MAYO-2 composite; MAYO-1, MAYO-2, MAYO-3 and MAYO-5 succinct at ring 2; MAYO-2 and MAYO-3 succinct at ring 32 |
+
+Options: `--cpus 0-15,32-47` pins the run to those CPUs, `--skip STEP ...` leaves steps out, and `--out DIR` chooses the folder. `security_matrix` is skipped automatically if `pytest` is not installed. A failed step is recorded in `run_info` and the run continues. Every value is measured on the machine that runs it; nothing is projected.
 
 ## Test machine
 

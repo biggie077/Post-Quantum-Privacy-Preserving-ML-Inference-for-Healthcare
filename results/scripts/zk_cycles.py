@@ -9,6 +9,7 @@ padded cycles and segment counts. Also times native MAYO key generation.
 
 from __future__ import annotations
 
+import sys
 import time
 
 from _common import write_csv
@@ -24,9 +25,9 @@ SETS = ["MAYO-TOY", "MAYO-1", "MAYO-2", "MAYO-3", "MAYO-5"]
 RING_SIZES = [2, 4, 8, 16, 32]
 
 
-def main() -> None:
+def main(sets: list[str]) -> None:
     cycles, keygen = [], []
-    for name in SETS:
+    for name in sets:
         adapter = MayoScopedZKLRSAdapter(parameter_set=name)
         start = time.perf_counter()
         keys = [adapter.generate_keypair() for _ in range(max(RING_SIZES))]
@@ -58,4 +59,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:] or SETS)

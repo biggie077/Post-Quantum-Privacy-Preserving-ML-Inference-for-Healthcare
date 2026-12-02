@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import os
 import platform
 import statistics
 import sys
@@ -11,7 +12,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DATA = ROOT / "results" / "data"
+# PPML_RESULTS_DIR redirects output (run_results.py uses one folder per run).
+DATA = Path(os.environ.get("PPML_RESULTS_DIR") or ROOT / "results" / "data").resolve()
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT))
 
@@ -23,7 +25,7 @@ def write_csv(name: str, rows: list[dict[str, object]]) -> Path:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    print(f"wrote {path.relative_to(ROOT)} ({len(rows)} rows)", flush=True)
+    print(f"wrote {path} ({len(rows)} rows)", flush=True)
     return path
 
 
